@@ -1,0 +1,124 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>FEROMAP — auditoría continua de inventario</title><link rel="stylesheet" href="/src/style.css"/></head>
+<body><div class="app">
+<header class="barra"><div class="marca-bloque"><h1>FEROMAP</h1><p>auditoría continua de inventario</p></div>
+<div class="metricas">
+<div class="metrica roi"><div class="metrica-rotulo">Horas-hombre liberadas</div><div class="metrica-valor"><span id="mHH">0</span><small>h-h</small></div><div class="metrica-pie">línea base <b>40 h-h/día</b> · 20 pers. × 2 h</div></div>
+<div class="metrica roi"><div class="metrica-rotulo">Bloqueo de bodega evitado</div><div class="metrica-valor"><span id="mBloqueo">0.0</span><small>h</small></div><div class="metrica-pie">hoy la bodega para <b>2 h/día</b>: ni despacho ni recepción</div></div>
+<div class="metrica roi seguridad"><div class="metrica-rotulo">Auditorías sobre 8 m</div><div class="metrica-valor"><span id="mAltura">0</span></div><div class="metrica-pie">tareas de riesgo que hoy exigen <b>persona en canasta</b></div></div>
+</div></header>
+<div class="tira">
+<span class="tira-bloque"><i class="pt fero"></i>Discrepancias <b id="mDetectadas">0</b> / <b id="mExistentes">0</b></span>
+<span class="tira-bloque">Confianza <b id="mConfianza">0.00</b></span>
+<span class="tira-bloque destacada" title="Producto tomado y aún no confirmado en despacho: NO es un error de inventario. Reconciliarlo es lo que permite auditar sin bloquear la bodega.">Pendientes de despacho reconciliados <b id="mPendientes">0</b><small>falsos positivos evitados</small></span>
+<span class="tira-bloque">Doble fondo inferido por FEFO <b id="mFefo">0</b></span>
+<span class="tira-bloque tira-vuelo">Distancia <b id="mDistancia">0</b> · <span id="mV">V 0</span> · <span id="mH">H 0</span> · <span id="mBateria">flota 100%</span></span>
+<span class="tira-bloque tira-escala" id="tiraEscala">módulo representativo</span>
+</div>
+<div class="escena" id="escena"><canvas id="mapa3d" role="img" tabindex="0" aria-label="Bodega 3D: ocho pasillos de A a H en cuatro corredores, veinte posiciones, seis niveles. El nivel 1 es picking con etiqueta a caja; los niveles 2 a 6 son almacenamiento con etiqueta a pallet. El color de cada celda codifica su urgencia. Los valores exactos están en el panel de decisión."></canvas>
+<div class="zonas">
+<div class="zonas-cab"><h3>Color de la caja</h3>
+<div class="modo" role="group" aria-label="Qué codifica el color de cada caja">
+<button id="modoUrgencia" data-modo="urgencia" aria-pressed="true">Urgencia</button><button id="modoZona" data-modo="zona" aria-pressed="false">Zona</button>
+</div></div>
+
+<div id="leyUrgencia">
+<span class="rampa-caja"><span class="rampa"></span><span class="rampa-marcas"><b style="left:2%">0</b><b style="left:50%">urgencia U</b><b style="left:98%">1</b></span></span>
+<p class="ley-pie">Frío = verificada hace poco. Cálido = toca mirarla. <b>No</b> codifica la zona: para eso, pulsa Zona.</p>
+</div>
+
+<div id="leyZona" hidden>
+<div class="z z-pick"><i></i><div><b>Nivel 1 · picking</b><span>etiqueta a caja (1–60, lote y caducidad distintos) · portal RFID · sin riesgo de altura. El dron no aporta aquí.</span></div></div>
+<div class="z z-alm"><i></i><div><b>Niveles 2–4 · almacenamiento</b><span>etiqueta a pallet · dron con línea de vista al frontal · tag reutilizable.</span></div></div>
+<div class="z z-riesgo"><i></i><div><b>Niveles 5–6 · sobre 8 m</b><span>auditar aquí hoy exige una persona en canasta a 10–12 m. Es la tarea de riesgo que el dron elimina.</span></div></div>
+<p class="ley-pie">Una fila, un color. Las cajas atenuadas son posiciones de <b>doble fondo</b>.</p>
+</div>
+
+<h3 class="zonas-sub">Capas sobre la nave</h3>
+<div class="z z-banda"><i></i><div><b>Banda de picking</b><span>franja ámbar en el suelo: ahí lee un portal RFID, no vuela el dron.</span></div></div>
+<div class="z z-cota"><i></i><div><b>Cota 8 m</b><span>plano rojo: por encima está hoy el riesgo de caída.</span></div></div>
+<div class="z z-fondo"><i></i><div><b>Doble fondo</b><span>pallet fantasma al fondo del rack: no tiene etiqueta visible y ninguna cámara lo ve. Se infiere por FEFO.</span></div></div>
+<div class="z z-mastil"><i></i><div><b>Mástil activo</b><span>pasillo cerrado a niveles altos mientras sube el montacargas.</span></div></div>
+<div class="z z-vuelo"><i></i><div><b>4 drones · sectores y carriles</b><span>en el barrido inicial cada uno tiene su sector; en crucero, su propio carril sobre el rack. Nodo de descenso y plaza de dock en exclusiva.</span></div></div>
+</div>
+<div class="destello" id="destello"></div><div class="sonda" id="sonda"></div>
+<div class="aviso" id="aviso"><span class="paso" id="avisoPaso"></span><p id="avisoTexto"></p></div>
+<aside class="panel" id="panel" aria-hidden="true">
+<div class="panel-cab"><div><h2 id="panelTitulo">Panel</h2><p id="panelSubtitulo"></p></div>
+<button class="cerrar" id="btnCerrarPanel" aria-label="Cerrar panel"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+<div class="panel-cuerpo">
+<section class="vista" id="vDecision">
+<div class="seccion"><div class="elegida"><div class="elegida-id" id="dCeldaId">—</div><div class="elegida-meta" id="dCeldaMeta"></div>
+<div class="elegida-cifras"><div class="cifra-bloque"><span class="micro">Urgencia U</span><b id="dU">—</b></div><div class="cifra-bloque"><span class="micro">Dist. ruta</span><b id="dDist">—</b></div><div class="cifra-bloque"><span class="micro">Utilidad</span><b id="dUtil" style="color:var(--feromona)">—</b></div></div></div></div>
+<div class="seccion"><span class="micro">Desglose de la urgencia</span><div class="desglose">
+<div class="term t"><div class="term-nom"><b>T</b> antigüedad</div><div class="term-riel"><i id="bT"></i></div><div class="term-val" id="vT">—</div></div>
+<div class="term r"><div class="term-nom"><b>R</b> rotación</div><div class="term-riel"><i id="bR"></i></div><div class="term-val" id="vR">—</div></div>
+<div class="term e"><div class="term-nom"><b>E</b> caducidad</div><div class="term-riel"><i id="bE"></i></div><div class="term-val" id="vE">—</div></div>
+<div class="term s"><div class="term-nom"><b>S</b> feromona</div><div class="term-riel"><i id="bS"></i></div><div class="term-val" id="vS">—</div></div></div>
+<div class="desglose-suma"><span>U = m·[w₁T + w₂R + w₃E] + S</span><b id="dSuma">—</b></div>
+<p class="formula" id="dMadurez"></p><p class="formula" id="dFormula"></p></div>
+<div class="seccion"><span class="micro">Por qué esta y no las más urgentes</span><div id="dRivales"></div>
+<p class="nota cian" style="margin-top:var(--e3)">Utilidad = <b>U / (1 + dist_ruta/D_ref)^β</b>. Es la regla de transición del algoritmo de colonia de hormigas: rastro dividido por distancia elevada a un exponente. Por eso el agente prefiere una celda menos urgente pero alcanzable.</p></div>
+<div class="seccion" id="dSecFeromona" style="display:none"><span class="micro">Contención de cascada</span>
+<p class="nota cian"><b>S acotada</b> a S_max = 1.0 · <b>radio duro</b> k: fuera del vecindario el aporte es exactamente cero · <b>emisión única</b>: una discrepancia deposita feromona una sola vez.</p></div>
+</section>
+<section class="vista" id="vParametros">
+<div class="seccion"><span class="micro">Pesos de urgencia — requieren aprobación</span><div id="propuestaHueco"></div>
+<div class="slider"><div class="slider-cab"><label for="sw1"><b>w₁</b> antigüedad T</label><output id="ow1">0.45</output></div><input type="range" id="sw1" min="0" max="1" step="0.01" value="0.45"></div>
+<div class="slider"><div class="slider-cab"><label for="sw2"><b>w₂</b> rotación R</label><output id="ow2">0.35</output></div><input type="range" id="sw2" min="0" max="1" step="0.01" value="0.35"></div>
+<div class="slider"><div class="slider-cab"><label for="sw3"><b>w₃</b> caducidad E</label><output id="ow3">0.20</output></div><input type="range" id="sw3" min="0" max="1" step="0.01" value="0.20"></div>
+<p class="pesos-aviso">Se normalizan automáticamente para sumar 1. Cambian a dónde va el agente, por eso el sistema nunca los ajusta solo.</p></div>
+<div class="seccion"><span class="micro">Feromona de sospecha</span>
+<div class="slider"><div class="slider-cab"><label for="sS0"><b>S₀</b> depósito inicial</label><output id="oS0">0.60</output></div><input type="range" id="sS0" min="0" max="1" step="0.05" value="0.6"></div>
+<div class="slider"><div class="slider-cab"><label for="sRho"><b>ρ</b> caída por distancia</label><output id="oRho">0.50</output></div><input type="range" id="sRho" min="0.1" max="0.9" step="0.05" value="0.5"></div>
+<div class="slider"><div class="slider-cab"><label for="sK"><b>k</b> radio de vecindario</label><output id="oK">2</output></div><input type="range" id="sK" min="1" max="4" step="1" value="2"></div>
+<div class="slider"><div class="slider-cab"><label for="sLambda"><b>λ</b> evaporación por hora</label><output id="oLambda">0.90</output></div><input type="range" id="sLambda" min="0.5" max="0.99" step="0.01" value="0.9"></div></div>
+<div class="seccion"><span class="micro">Selección de objetivo</span>
+<div class="slider"><div class="slider-cab"><label for="sBeta"><b>β</b> penalización por distancia</label><output id="oBeta">2.0</output></div><input type="range" id="sBeta" min="0" max="4" step="0.1" value="2"></div>
+<div class="slider"><div class="slider-cab"><label for="sAgentes"><b>n</b> agentes en operación</label><output id="oAgentes">4</output></div><input type="range" id="sAgentes" min="1" max="4" step="1" value="4"></div></div>
+<div class="seccion"><span class="micro">Inyectar discrepancia</span>
+<div class="fila-campo"><select id="injPasillo" aria-label="Pasillo"></select><select id="injPos" aria-label="Posición"></select><select id="injNivel" aria-label="Nivel"></select></div>
+<div class="fila-campo"><button class="btn btn-suelto btn-clave" id="btnInyectar" style="flex:1;justify-content:center">Inyectar en celda</button><button class="btn btn-suelto" id="btnInyectarClus" style="flex:1;justify-content:center">Inyectar clúster</button></div>
+<p class="nota">La discrepancia queda en el mundo físico. El agente aún no la conoce: la descubrirá al auditar, y solo entonces emitirá feromona.</p></div>
+<div class="seccion"><span class="micro">Semilla del generador</span>
+<div class="fila-campo"><input type="number" id="injSemilla" value="20260904" style="flex:1"><button class="btn btn-suelto" id="btnResembrar">Regenerar bodega</button></div>
+<p class="nota">Toda la aleatoriedad deriva de esta semilla. El comparador la reutiliza para correr ambas estrategias sobre exactamente la misma bodega.</p></div>
+</section>
+<section class="vista" id="vCalibracion">
+<div class="seccion"><span class="micro">Confianza predicha vs. acierto real</span><div id="calibContenido"></div></div>
+<div class="seccion"><span class="micro">Ajustes automáticos aplicados</span><div id="calibAjustes"></div>
+<p class="nota cian" style="margin-top:var(--e3)"><b>Esto se ajusta solo.</b> Corrige un error de medición: lo que el sistema <i>dice</i>. Los pesos de urgencia, que cambian lo que el sistema <i>hace</i>, viven en Parámetros y solo se mueven con aprobación humana explícita.</p></div>
+</section>
+<section class="vista" id="vMetricas">
+<div class="seccion"><span class="micro">Retorno · lo que pidió el cliente</span><div id="metRoi"></div></div>
+<div class="seccion"><span class="micro">Tercer estado, doble fondo y convivencia</span><div id="metZonas"></div></div>
+<div class="seccion"><span class="micro">Flota · cuántos drones y por qué</span><div id="metFlota"></div></div>
+<div class="seccion"><span class="micro">Cobertura y hallazgos</span><div id="metSec1"></div></div>
+<div class="seccion"><span class="micro">Calidad de lectura</span><div id="metSec2"></div></div>
+<div class="seccion"><span class="micro">Operación</span><div id="metSec3"></div></div>
+<div class="seccion"><span class="micro">Movimiento vertical / horizontal</span>
+<canvas id="vhChart" width="330" height="120" style="width:100%;height:auto" role="img" aria-label="Gráfica de distancia vertical y horizontal acumulada frente al tiempo simulado"></canvas>
+<div id="vhTabla"></div>
+<div class="fila-campo"><button class="btn btn-suelto" id="btnMovCsv" style="flex:1;justify-content:center">Exportar CSV V/H</button></div>
+<p class="nota">Click en una fila para aislar la estela del dron (otro click la devuelve). dH = coste de arista (1/posición, 3/cruce); dV = cambios de nivel × 0.2.</p></div>
+<div class="seccion"><span class="micro">Capas de datos</span>
+<p class="nota"><b>Eventos</b> — inmutables, solo crecen. Base de la trazabilidad.<br><b>Estado actual</b> — urgencia, feromona y confianza vigentes. Mutable, se sobrescribe.<br><b>Hacia el WMS</b> — bidireccional y solo conclusiones: ajustes confirmados e índice por ubicación. La integración es contra el <b>WMS</b>, no contra SAP: SAP no expone interfaz, y es el WMS quien habla con él.<br>El estado se reconstruye reproduciendo los eventos; lo inverso no. Ese es el principio de auditoría.</p></div>
+</section>
+</div></aside></div>
+<div class="dock" id="dock"><div class="dock-cab"><h2>Registro de eventos</h2><span class="cnt" id="logCuenta">0</span>
+<span class="capas">append-only · nunca se edita ni se borra una fila</span><span class="separador" style="flex:1"></span>
+<button class="btn btn-suelto" id="btnCsv">Exportar CSV</button><button class="btn btn-suelto" id="btnJson">Exportar JSON</button></div>
+<div class="log" id="log" role="log" aria-live="off"></div></div>
+<footer class="controles"><div class="grupo"><button class="btn" id="btnPlay"><span id="btnPlayTxt">Iniciar</span></button><button class="btn" id="btnPaso">Paso</button><button class="btn" id="btnReiniciar">Reiniciar</button></div>
+<div class="grupo vel" id="grupoVel" role="group" aria-label="Velocidad de simulación"></div>
+<span class="reloj">día <b id="relojDia">0</b> · <b id="relojHora">00:00</b><span class="reloj-op" id="relojOp"></span></span><span class="separador"></span>
+<div class="grupo"><button class="btn" data-vista="vDecision" aria-pressed="false">Decisión</button><button class="btn" data-vista="vParametros" aria-pressed="false">Parámetros</button><button class="btn" data-vista="vCalibracion" aria-pressed="false">Calibración</button><button class="btn" data-vista="vMetricas" aria-pressed="false">Métricas</button></div>
+<button class="btn btn-suelto" id="btnDock" aria-pressed="false">Registro</button><button class="btn btn-suelto" id="btnComparar">Comparar</button><button class="btn btn-suelto btn-clave" id="btnDemo"><span id="btnDemoTxt">Demo guiada</span></button></footer>
+</div>
+<div class="velo" id="velo" role="dialog" aria-modal="true" aria-labelledby="cmpTitulo"><div class="modal">
+<div class="modal-cab"><div><h2 id="cmpTitulo">Comparador de estrategias</h2>
+<p>Misma bodega, misma semilla, mismos errores inyectados. Barrido de ruta fija —lo que hacen las soluciones comerciales— contra FEROMAP.</p></div>
+<button class="cerrar" id="btnCerrarCmp" aria-label="Cerrar comparador"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6"/></svg></button></div>
+<div class="modal-cuerpo" id="cmpCuerpo"></div></div></div>
+<script type="module" src="/src/main.js"></script></body></html>

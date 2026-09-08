@@ -1,0 +1,37 @@
+(Transcrito por TurboScribe. Actualizar a Ilimitado para eliminar este mensaje.)
+
+Hola, mucho gusto, yo tengo una serie de preguntas respecto al reto 2, así que la primera sería, la bodega se bloquea porque hay personas contando adentro, hay una razón de sistema como congelamiento de stock and sap que exigiría bloqueo aunque el conteo lo hiciera un robot. Exige el bloqueo porque cuando el robot va a ir a buscar algo tiene que encontrarlo, cuando no bloqueas puedes ir a buscar algo y de repente alguien ya lo agarró y no en sistema ese que lo agarró no se confirman sino hasta que se despachan, entonces se bloquea porque si el robot va a ir a contar y no encuentra va a hacer una diferencia de inventario y no lo es, es que el producto ya se despachó, por eso es que es necesario bloquear para que se diga aquí hay 20, nadie me salga de este espacio hasta contar que hay 20, es por ese motivo. Y este registro solo se hace con el despacho? El registro de salida, pues hay despacho, hay exportaciones, hay transparencia de producto, pero todo sale por el área de despacho, es como unas 14 puertas.
+
+La segunda pregunta, puede un agente autónomo operar mientras hay montacargas y personal trabajando o eso ya se ha descartado por temas de seguridad? Agente autónomo es decir que un montacargas se mueva solito y que haga? Un dron. Un dron que haga, cuente. El dron va a estar auditando constantemente el inventario. 
+
+Pero está viendo si, está haciendo inventario constantemente. Pero para eso necesitas tenerla parada a la bodega constantemente. Claro, pero en el caso, no se permitiría esto por temas de seguridad, es decir, que puedan haber choques o si se podría? O sea, el dron no pasa nada que esté ahí trabajando, solamente que hay que estar en cuenta, los montacarguistas, oye, el dron va a estar dando vueltas, porque si está dando vueltas en las alturas que maneja el mástil, entonces se puede chocar.
+
+Porque el montacargas también se mueve y el señor que maneja no va a estar viendo si. Pero si se puede hacer, solo hay que organizarlo bien. Ya, la otra pregunta de las 24.000 posiciones que mencionaron, ¿cuántas son de picking y cuántas de almacenamiento? Porque tengo entendido que hay una diferencia.
+
+Todo el nivel bajo es de picking, solo el nivel bajo es de picking. ¿Y todas son visibles desde el pasillo? Hay posiciones doble fondo, las posiciones son doble fondo, entonces desde el pasillo tú ves el palet frontal con la etiqueta frontal, pero la que está justo atrás no se ve la etiqueta. Ya, pero ustedes manejan esta distribución FEFO me parece, es decir, entonces si yo ya sé con certeza que la de enfrente aún no está a punto de vencer, significa que la de atrás no va a vencer antes que la de enfrente.
+
+Por supuesto, claro. Ya, listo. Ahora, en una posición de picking, ¿cuántas cajas hay en promedio? Y son todas, bueno esa ya me contestaste, pero ¿cuántas cajas hay en promedio? Sí, la cantidad de cajas promedio por palet son 60.
+
+En una posición de picking puedes tener menos de 60, hasta 59, 58, 1, 2, hasta que se reabastezca el picking. ¿Cuántos niveles tiene el rack? Seis. Listo.
+
+¿Y cuántas personas participan en el inventario diario? Veinte. Veinte, ¿y cuántas horas consumen en total? Dos. Dos, ya.
+
+¿Cuál es la exactitud del inventario actual? 99%. 99%. Ya, ¿y con qué frecuencia ocurre un reconteo y cuánto tiempo toma resolverlo? Siempre, todos los días hay reconteo, y el reconteo te puede estar tomando, dependiendo de tu exactitud, veinte minutos, pero ahí en cambio lo haces con una o dos personas como mucho, no las veinte.
+
+Ya, ¿y tienen un estimado del costo de un error de inventario? Pues lo que te cuesta un repago. Ya, ¿y hoy usan código de barras con handhelds? Eso fue lo que mencionaste, ¿verdad? Sí. ¿Existe algo de RFID ya desplegado o nada? ¿Sería todo desde cero? Nada, cero, desde cero.
+
+Las etiquetas de tu caja, ¿las aplica el proveedor o se aplican en planta? En planta. En planta. De caja y de palet y de unidad, todo se aplica en planta.
+
+Ya, ¿y qué interfaz de integración expone su SAP para escritura de ajustes de inventario? El SAP no está con una interfaz de integración, sería el WMS que se integra con el sistema, y el WMS se integra con SAP. Ya. ¿Y el centro de distribución opera 24 horas a 7 o hay una ventana sin personal? Hay una ventana sin personal hasta las primeras semanas, suele ser desde las 11 de la noche hasta las 7 de la mañana.
+
+Ya. ¿La cuarta semana? La cuarta semana, todo el día. Es decir, en cada mes las primeras semanas hay esa ventana y en la última semana no hay.
+
+Ok. ¿Y también qué datos provee el SAP del WMS? Uy, todo. ¿Todo? Todo.
+
+Tienes las cajas donde están, qué lote, qué fecha de caducidad, cuándo se produjo, de dónde viene, en qué línea de producción estaba. Tienes lo que cuesta el producto, el número de cajas por pallet. Tienes esto a nivel de almacenamiento.
+
+Tienes la ubicación en la que se encuentran, por qué ubicación ha pasado. Por ejemplo, si llegaste y llegaste a esta ubicación y luego un reabastecimiento te trasladaste acá y luego por algún motivo, todo eso te da la trazabilidad SAP. A nivel de almacenes, esos son más o menos los... Entonces prácticamente da toda la información.
+
+Muchísimas gracias. Con gusto.
+
+(Transcrito por TurboScribe. Actualizar a Ilimitado para eliminar este mensaje.)

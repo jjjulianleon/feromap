@@ -1,0 +1,71 @@
+(Transcrito por TurboScribe. Actualizar a Ilimitado para eliminar este mensaje.)
+
+Le ponemos todas las cajas al paletcito. Dos de aquí, dos de acá, dos de acá. Eso es picking.
+
+Cuando estamos en el momento de hacer picking, le damos etiqueta a caja. Otro tipo de lectura. Entonces, cuando se hace el inventario total de la bodega, se hace el inventario.
+
+De las posiciones superiores, etiqueta a palet, y de las posiciones inferiores, etiqueta a caja. ¿Por qué etiqueta a caja? ¿Por qué no etiqueta a palet si te demora más tiempo? Ah, bueno, porque cada caja tiene información distinta. Son distintos materiales y son distintos lotes.
+
+Por ende, son distintas fechas de causidad. Y para nosotros es importantísimo cumplir con el FEPO, que es el primero que expira, es el primero que se tiene que despachar. Hasta ahí, un poco de contexto.
+
+Entonces, cuando vamos a hacer el inventario, ya sabemos que lo hacemos con un aparatito, ya sabemos que hacemos inventario de etiqueta a palet de la parte superior y caja en la parte inferior. Y con eso ya tienen el contexto para lo que viene en adelante. Vienen los riesgos.
+
+Los riesgos... Esto pasa una vez al año, pero pasa. Esta montacargas canasta se eleva 10 a 12 metros y ahí está la persona con su pistolita, que le decimos que es un ángel, y va pistoleando los palets para que cada etiqueta que guarda la información entre a un sistema. Y luego se compara.
+
+Hay un riesgo porque hay una altura. Cuando hay una altura, una persona se puede caer. Entonces eso no quiere... Ninguna empresa quiere que una persona se caiga en sus instalaciones.
+
+Porque cuidamos mucho la seguridad de la gente. Y luego tenemos temas de tiempo improductivo. ¿Cuándo se hacen los inventarios? Los inventarios se hacen todos los días en la mañana.
+
+Cuando se hace el inventario se bloquea completamente la bodega. Al menos unas dos horas. Entonces son dos horas en las que no se puede despachar nada y si se recibe no se puede ingresar nada al sistema.
+
+Son dos horas improductivas. Eso es un punto de dolor. Y luego tenemos una alta tasa de error.
+
+¿Por qué? Digamos que la persona que está haciendo el inventario en el picking, que tiene varias cajas, le pistolea a 9 de las 10. Porque la décima se le pasó. Tenemos la tecnología, tenemos el handle, tenemos el SAP, pero a la persona se le puede pasar porque es un humano el que lo está haciendo.
+
+Esos son los puntos que nosotros tenemos como puntos de dolor. Y entonces vamos con un poco al diagnóstico. Primero es la frecuencia del inventario.
+
+Nosotros lo estamos haciendo diariamente. Luego es la assertividad que podríamos tener errores. Luego el tema de seguridad.
+
+Nadie se puede caer, nadie se puede accidentar porque cuidamos de la gente. Y luego el tema de integración con SAP. Cualquier iniciativa que venga ligada a esto tiene que poderse integrar con WMS y con SAP.
+
+Si no, manejar dos sistemas distintos, conectar y luego pasar aquí con un Excel y la base de datos es una pérdida de tiempo muy fuerte que no podríamos tener porque también sería improductivo. Luego, ya sabemos el problema, ya sabemos el contexto. Vamos un poquito con las propuestas de solución.
+
+Los objetivos para esta solución es poder aumentar la frecuencia del inventario. Quizás no hacerlo más de una vez al día, pero sí hacerlo más rápido cada vez que lo vamos a realizar. Utilizar, elevar la asertividad del stock, evitar los errores humanos al menor porcentaje posible, eliminar riesgos de seguridad y generar eficiencia y ahorros medibles.
+
+Y van a decir, ah, pero es una tecnología, entonces le van a invertir dinero. Obviamente, es una tecnología. Pero ¿y eso cómo puede ahorrar dinero? Si le vas a invertir, ¿no? Bueno, ahí es importante que podamos considerar el tiempo y las horas de las personas que están trabajando en el centro de distribución.
+
+Cuando hay personas que están paradas, sin hacer mucho, estamos perdiendo dinero porque cada uno de ellos tiene un sueldo y cada uno de sus minutos tiene que ser bien invertido. Entonces ahí podríamos tener el retorno de la inversión, solamente para que lo analicen por ese aspecto que es uno de los aspectos principales. ¿Ok? Y ahora, tenemos tres opciones que hemos un poco evaluado.
+
+Entre estas tres opciones están los drones autónomos. Drones, ¿verdad? Suena súper chévere. No tenemos drones actualmente en nuestras operaciones.
+
+Es algo súper innovador. En los drones, los drones tendrían cámaras para lectura de RFID, ¿verdad? O el código de barras. Y el drone paseándose por los niveles, digamos, en el nivel superior, luego lee la etiqueta PAL y así.
+
+Y luego cuando va al nivel inferior, pues tendríamos que ver cómo hace con lo que se encuentra en el PQ. ¿Ok? También recordar que el centro de distribución, por lo que tenemos estas handhelds, que son como unos aparatitos que se pistolean los códigos de barra, ellos tienen su propio internet, pero también hay una buena cobertura de Wi-Fi en la bodega. ¿Ok? Entonces no puede pasar y no va a pasar de que no haya red como para que el drone o para que el handheld pueda leer el código de barra y capturar la información.
+
+Eso seguramente los que son de sistemas o algo saben que es importantísimo. Luego tenemos la otra opción, que es el RFID masivo con antenas. Ya el RFID es este tipo de información que se guarda en una etiqueta, y que solamente a través de las antenas y de la etiqueta especial, con un solo pistoleo masivo, le coloco generar inventario.
+
+Entonces se captura todo lo que se encuentra dentro de la bodega. ¿Ok? Solo es como que una fotito así, y se captura todo, porque así trabaja el RFID. ¿Ok? Lo bueno es que esto podría ser ubicado a nivel de cajas y pallets.
+
+Eso es importante porque nuestra unidad de manipulación dentro del centro de instrucción son cajas y pallets, no unidades. Unidades no manejamos, y eso hace el problema menos complejo. ¿Ok? Y por último, los AMR con escáner integrado, que son los robotsitos que estaba indicando ahí mi compañero Mario, que circulan por los pasillos y igualmente hacen la lectura de los códigos de barra.
+
+En los tres casos, tiene que haber conexión a WMS, que es el sistema de control de inventario, y conexión a SAP. Ahora, ¿qué es lo que solicitamos en la propuesta de solución? En base a todo lo que yo les he conversado, y espero, a ver si es súper específica en lo que tenemos y lo que queremos, lo que necesitamos es que en su propuesta de solución, es decir, cualquiera de las tres opciones que ustedes elijan, y el trabajazo que le van a echar ahí cabeza a las opciones y los costos, tiene que servirnos para todo el inventario. No puede ser una solución que nos diga, ah, solamente con esto puedes actuar por el inventario que está arriba de nosotros.
+
+Ya no. A partir del segundo nivel hasta el sexto nivel, no, tiene que ser todo el inventario, todas las 24 mil posiciones. Tiene que tener conexión bidireccional que pueda entregar información y recibir información de WMS y SAP.
+
+Y tiene que tener un retorno de la inversión que sea demostrable. Ahí les di una pista. El tema de las obras a hombres.
+
+Puede ser. Luego veamos también el tema de el ingreso, el tiempo que demoro ingresando ahí, lo que había y lo que no había en el inventario, el tiempo que me tomo en hacer el reconteo. Las que conocen un poco de las bodegas, a veces el inventario no cuadra y tienen que ir las personas nuevamente allá a caminar 20 metros a la posición a ver que mismo había en esa posición.
+
+Todo esto son tiempos. ¿Ok? Y esto tiene que tener KPIs de eficiencias completamente definidos. Que sean claros.
+
+Que se vea de donde viene el retorno de esta inversión que nosotros planteamos hacer en cualquiera de las tres opciones. Que se eliminen las tareas de riesgo y que por supuesto se cumpla todo el tema normativo laboral. Que no hayan cosas ahí media chueca, que no, pero hay una excepción.
+
+Ya el estrés súper estricto con todo el tema de trabajo y las horas hombre y reconocer económicamente todo, en realidad son los niños buenos de la clase. Y esto como propuesta de solución. La invitación es evaluamos las tres opciones.
+
+Si tienen una opción adicional propongámosla. ¿Si? Y de las tres opciones tratemos de validar específicamente cual es la que le conviene a su cliente. Su cliente en este momento, Ernest Lee.
+
+Y ustedes en este momento son consultores. Tómenlo como el primer trabajo de consultoría donde ustedes de verdad van a poner todo su conocimiento a trabajar. Todo lo que ustedes han aprendido estudiando, este es el momento.
+
+¿Ok? Entonces les deseo mucha suerte y vamos con esto. Igual como dijo Mario, vamos a estar súper atentos a sus preguntas. Muchas gracias.
+
+(Transcrito por TurboScribe. Actualizar a Ilimitado para eliminar este mensaje.)

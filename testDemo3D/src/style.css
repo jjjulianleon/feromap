@@ -1,0 +1,474 @@
+
+/* ============================================================================
+   FEROMAP — Dirección visual
+   Consola de sala de control, no dashboard genérico.
+   Regla rectora: el color saturado pertenece al mapa. Los controles son grises.
+   El cian (--feromona) está reservado en exclusiva al contagio de sospecha.
+   ========================================================================== */
+:root{
+  --hangar:#06090F;        /* fondo: la nave a oscuras */
+  --consola:#0D131C;       /* superficie de instrumento */
+  --consola-alta:#131B27;  /* superficie elevada (paneles, modal) */
+  --reticula:#1C2635;      /* línea de 1px; no usamos sombras difusas */
+  --reticula-viva:#2C3B50;
+  --rotulo:#7F8FA6;        /* texto secundario */
+  --rotulo-tenue:#586A82;
+  --lectura:#E8EEF6;       /* texto principal y cifras */
+  --feromona:#22D3EE;      /* CANAL EXCLUSIVO: sospecha contagiada */
+  --alerta:#FF4D6A;        /* contradicción RFID/visión */
+  --conforme:#4ADE80;
+  --marca:#FFFFFF;         /* discrepancia confirmada / agente */
+
+  /* Rampa de urgencia: frío -> cálido, luminancia monótona creciente.
+     Sin verdes ni cianes: esos canales están reservados. */
+  --u0:#18222F; --u1:#1E3A64; --u2:#4B3A82; --u3:#9B3564; --u4:#D6552F; --u5:#F7C948;
+
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --e1:4px; --e2:8px; --e3:12px; --e4:16px; --e5:24px; --e6:32px;
+  --dur:220ms; --curva:cubic-bezier(.22,.61,.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--hangar); color:var(--lectura); font-family:var(--sans);
+  font-size:13px; line-height:1.5; overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* Toda cifra usa figuras tabulares: los números no bailan al actualizarse. */
+.cifra,.metrica-valor,.log-fila,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--feromona);outline-offset:2px}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--reticula-viva);border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:var(--rotulo-tenue)}
+
+.micro{font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--rotulo-tenue)}
+
+/* ---------- Estructura ---------- */
+.app{display:grid;grid-template-rows:auto auto 1fr auto;height:100dvh;width:100vw}
+
+/* ---------- Barra superior: identidad + métricas de primer plano ---------- */
+.barra{
+  display:flex;align-items:stretch;gap:0;
+  border-bottom:1px solid var(--reticula);background:var(--consola);
+}
+.marca-bloque{
+  display:flex;align-items:center;gap:var(--e3);padding:var(--e3) var(--e5);
+  border-right:1px solid var(--reticula);min-width:230px;
+}
+.marca-glifo{width:26px;height:26px;flex:none}
+.marca-txt h1{font-size:16px;font-weight:650;letter-spacing:.14em;line-height:1.1}
+.marca-txt p{font-size:10.5px;color:var(--rotulo-tenue);letter-spacing:.04em;margin-top:2px}
+
+.estado-fase{
+  display:flex;align-items:center;gap:var(--e2);padding:0 var(--e4);
+  border-right:1px solid var(--reticula);white-space:nowrap;
+}
+.punto{width:7px;height:7px;border-radius:50%;background:var(--rotulo);flex:none}
+.punto.vivo{background:var(--feromona);animation:latir 2s infinite}
+.punto.frio{background:var(--u4)}
+@keyframes latir{0%,100%{opacity:1}50%{opacity:.25}}
+.fase-txt strong{display:block;font-size:12.5px;font-weight:600}
+.fase-txt span{display:block;font-size:10.5px;color:var(--rotulo-tenue)}
+
+.metricas{display:flex;flex:1;min-width:0}
+.metrica{
+  flex:1;min-width:0;padding:10px var(--e4) 12px;border-right:1px solid var(--reticula);
+  display:flex;flex-direction:column;justify-content:center;
+}
+.metrica:last-child{border-right:0}
+.metrica-rotulo{font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo-tenue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metrica-valor{font-size:30px;font-weight:600;line-height:1.05;margin-top:3px;letter-spacing:-.01em}
+.metrica-valor .sec{font-size:16px;color:var(--rotulo);font-weight:400}
+.metrica-valor .uni{font-size:14px;color:var(--rotulo);font-weight:400;margin-left:2px}
+.metrica-pie{margin-top:5px;height:14px;line-height:14px;font-size:11px;color:var(--rotulo-tenue);
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metrica-barra{height:2px;background:var(--reticula);margin-top:6px;position:relative;overflow:hidden}
+.metrica-barra i{position:absolute;inset:0 auto 0 0;background:var(--lectura);transition:width var(--dur) var(--curva)}
+
+/* ---------- Titular de ROI ----------------------------------------------
+   Esto es lo que el jurado tiene que leer desde el fondo de la sala. El ROI y
+   la seguridad son el titular; la exactitud y la confianza bajan a la tira.
+   Escala tipográfica calculada para proyección: 44px de cifra a 1080p se lee
+   a ~10 m; por debajo de 34px, no. */
+.metrica.roi .metrica-rotulo{font-size:12px;letter-spacing:.1em;color:var(--rotulo)}
+.metrica.roi .metrica-valor{font-size:clamp(30px,3.4vw,46px);font-weight:680;color:var(--u5);line-height:1}
+.metrica.roi .metrica-valor small{font-size:.42em;font-weight:500;color:var(--rotulo);margin-left:6px;letter-spacing:.02em}
+.metrica.roi .metrica-pie{margin-top:6px;height:auto;font-size:11.5px;color:var(--rotulo-tenue);white-space:normal}
+.metrica.roi .metrica-pie b{color:var(--rotulo);font-weight:600}
+.metrica.roi.seguridad .metrica-valor{color:var(--alerta)}
+
+/* Tira secundaria: métricas de segundo plano, una sola línea. */
+.tira{
+  display:flex;align-items:center;gap:0;flex-wrap:wrap;
+  background:var(--consola);border-bottom:1px solid var(--reticula);
+  padding:0 var(--e5);font-size:12.5px;color:var(--rotulo);
+}
+.tira-bloque{display:flex;align-items:baseline;gap:7px;padding:7px var(--e4) 7px 0;margin-right:var(--e4);
+  border-right:1px solid var(--reticula);white-space:nowrap}
+.tira-bloque:last-child{border-right:0;margin-right:0}
+.tira-bloque b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:15px;color:var(--lectura);font-weight:600}
+.tira-bloque small{font-size:10.5px;color:var(--rotulo-tenue);letter-spacing:.04em}
+.tira-bloque.destacada b{color:var(--feromona)}
+.tira-vuelo{color:var(--rotulo-tenue);font-size:11.5px}
+.tira-vuelo b{font-size:13px;color:var(--rotulo)}
+/* Escala honesta: SIEMPRE visible. La bodega simulada es un módulo, no las
+   24.000 posiciones reales, y presentarlo de otro modo sería mentir. */
+.tira-escala{margin-left:auto;color:var(--rotulo-tenue);font-size:11.5px;
+  border-left:1px solid var(--reticula);border-right:0;padding-left:var(--e4);margin-right:0}
+.tira-escala b{font-size:12.5px;color:var(--rotulo)}
+
+/* Estado operativo junto al reloj: ventana nocturna vs. bodega con personal. */
+.reloj-op{margin-left:var(--e3);padding:2px 7px;border:1px solid var(--reticula-viva);
+  font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--rotulo-tenue)}
+.reloj-op.personal{border-color:rgba(247,201,72,.45);color:var(--u5)}
+.reloj-op.exclusion{border-color:rgba(255,77,106,.5);color:var(--alerta)}
+
+/* ---------- Escena: el mapa manda ---------- */
+.escena{position:relative;overflow:hidden;background:var(--hangar);min-height:0}
+
+/* ---------- Leyenda: el espectador tiene 3 segundos ----------------------
+   Dos bloques SEPARADOS a propósito, porque mezclarlos fue el error anterior:
+   arriba, qué codifica el color de la CAJA (un solo canal, dos modos);
+   abajo, las CAPAS que se dibujan sobre la nave y tienen color propio. */
+.zonas{
+  position:absolute;top:var(--e4);left:var(--e4);z-index:3;
+  background:rgba(13,19,28,.90);border:1px solid var(--reticula-viva);
+  padding:10px var(--e4) 11px;max-width:312px;
+}
+.zonas h3{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--rotulo-tenue);margin-bottom:8px}
+.zonas-cab{display:flex;align-items:center;justify-content:space-between;gap:var(--e2);margin-bottom:9px}
+.zonas-cab h3{margin-bottom:0}
+.zonas-sub{margin-top:11px;padding-top:9px;border-top:1px solid var(--reticula)}
+/* Conmutador de modo: es el único elemento pulsable de la leyenda. */
+.zonas .modo{display:flex;border:1px solid var(--reticula-viva)}
+.zonas .modo button{
+  font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;
+  color:var(--rotulo-tenue);background:none;
+}
+.zonas .modo button + button{border-left:1px solid var(--reticula-viva)}
+.zonas .modo button[aria-pressed="true"]{background:var(--reticula-viva);color:var(--lectura)}
+.zonas .modo button:hover{color:var(--lectura)}
+.ley-pie{font-size:10.5px;color:var(--rotulo-tenue);line-height:1.4;margin-top:7px}
+.ley-pie b{color:var(--rotulo)}
+.zonas .z{display:grid;grid-template-columns:14px 1fr;gap:0 9px;align-items:start;
+  font-size:12px;color:var(--rotulo);padding:3px 0}
+.zonas .z i{width:12px;height:12px;margin-top:3px;border:1px solid var(--reticula-viva);display:block}
+.zonas .z b{color:var(--lectura);font-weight:600}
+.zonas .z span{display:block;font-size:10.5px;color:var(--rotulo-tenue);line-height:1.35}
+/* Muestras del modo Zona: color PLENO, el mismo que toma la caja en la escena. */
+.zonas .z-pick i{background:#F7C948;border-color:#F7C948}
+.zonas .z-alm i{background:#22D3EE;border-color:#22D3EE}
+.zonas .z-riesgo i{background:#FF4D6A;border-color:#FF4D6A}
+/* Muestras de capa: translúcidas, como se ven de verdad sobre la nave. */
+.zonas .z-banda i{background:rgba(247,201,72,.30);border-color:rgba(247,201,72,.55)}
+.zonas .z-cota i{background:rgba(255,77,106,.22);border-color:rgba(255,77,106,.5)}
+.zonas .z-fondo i{background:rgba(61,76,99,.55);border-color:var(--rotulo-tenue);border-style:dashed}
+.zonas .z-mastil i{background:rgba(255,77,106,.14);border-color:rgba(255,77,106,.45)}
+.zonas .z-vuelo i{background:rgba(74,222,128,.25);border-color:rgba(74,222,128,.55)}
+#mapa{display:block;width:100%;height:100%;touch-action:none}
+
+.escena-cabecera{
+  position:absolute;top:var(--e4);left:var(--e5);right:var(--e5);
+  display:flex;align-items:flex-start;justify-content:space-between;gap:var(--e4);
+  pointer-events:none;
+}
+.leyenda{pointer-events:auto;display:flex;flex-direction:column;gap:9px}
+.leyenda-rampa{display:flex;align-items:center;gap:var(--e2)}
+.rampa-caja{display:block;position:relative;width:100%}
+.rampa{
+  display:block;width:100%;height:10px;border:1px solid var(--reticula-viva);
+  background:linear-gradient(90deg,var(--u0),var(--u1) 20%,var(--u2) 40%,var(--u3) 60%,var(--u4) 80%,var(--u5));
+}
+.rampa-marcas{display:block;position:relative;height:13px;margin-top:2px}
+.rampa-marcas b{
+  position:absolute;transform:translateX(-50%);font-family:var(--mono);
+  font-size:9.5px;font-weight:400;color:var(--rotulo-tenue);font-variant-numeric:tabular-nums;
+}
+.leyenda-claves{display:flex;flex-wrap:wrap;gap:4px 14px}
+.clave{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--rotulo)}
+.clave svg{flex:none}
+
+.aviso{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:var(--e4);
+  background:var(--consola-alta);border:1px solid var(--reticula-viva);
+  padding:9px var(--e4);max-width:min(720px,80vw);
+  display:none;align-items:center;gap:var(--e3);
+}
+.aviso.on{display:flex}
+.aviso .paso{font-family:var(--mono);font-size:11px;color:var(--feromona);letter-spacing:.06em}
+.aviso p{font-size:14px}
+.aviso.reg{border-color:rgba(34,211,238,.45)}
+
+/* Rótulo flotante del momento de feromona */
+.destello{
+  position:absolute;pointer-events:none;
+  border:1px solid var(--feromona);background:rgba(6,20,26,.94);
+  padding:6px 11px;font-family:var(--mono);font-size:12px;color:var(--feromona);
+  letter-spacing:.03em;white-space:nowrap;transform:translate(-50%,-160%);
+  opacity:0;transition:opacity 260ms linear;
+}
+.destello.on{opacity:1}
+
+/* Sonda de celda (hover) — el color no es la única fuente de dato */
+.sonda{
+  position:absolute;pointer-events:none;z-index:5;
+  background:var(--consola-alta);border:1px solid var(--reticula-viva);
+  padding:8px 11px;font-size:12px;min-width:172px;display:none;
+}
+.sonda.on{display:block}
+.sonda b{font-family:var(--mono);font-size:13px;letter-spacing:.04em}
+.sonda dl{display:grid;grid-template-columns:auto 1fr;gap:2px var(--e3);margin-top:6px}
+.sonda dt{color:var(--rotulo-tenue);font-size:11px}
+.sonda dd{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;text-align:right}
+
+/* ---------- Barra de controles ---------- */
+.controles{
+  display:flex;align-items:center;gap:var(--e3);padding:9px var(--e5);
+  border-top:1px solid var(--reticula);background:var(--consola);flex-wrap:wrap;
+}
+.grupo{display:flex;align-items:center;gap:1px;border:1px solid var(--reticula);background:var(--hangar)}
+.btn{
+  display:inline-flex;align-items:center;gap:7px;padding:7px 12px;min-height:34px;
+  color:var(--rotulo);font-size:12.5px;font-weight:500;
+  transition:background 140ms linear,color 140ms linear;white-space:nowrap;
+}
+.btn:hover{background:var(--consola-alta);color:var(--lectura)}
+.btn[aria-pressed="true"],.btn.on{background:var(--reticula);color:var(--lectura)}
+.btn svg{flex:none}
+.btn-suelto{border:1px solid var(--reticula);background:var(--hangar)}
+.btn-clave{border-color:var(--reticula-viva);color:var(--lectura)}
+.btn-clave:hover{background:var(--reticula)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.vel{display:flex;align-items:center;gap:1px}
+.vel button{padding:7px 10px;min-height:34px;font-family:var(--mono);font-size:12px;color:var(--rotulo-tenue)}
+.vel button:hover{color:var(--lectura)}
+.vel button[aria-pressed="true"]{background:var(--reticula);color:var(--lectura)}
+.reloj{font-family:var(--mono);font-size:12.5px;color:var(--rotulo);font-variant-numeric:tabular-nums;white-space:nowrap}
+.reloj b{color:var(--lectura);font-weight:600}
+.separador{flex:1}
+
+/* ---------- Panel lateral: el detalle vive a un clic, no compite con el mapa ---------- */
+.panel{
+  position:absolute;top:0;right:0;bottom:0;width:min(430px,40vw);
+  background:var(--consola);border-left:1px solid var(--reticula-viva);
+  display:flex;flex-direction:column;z-index:20;
+  transform:translateX(101%);transition:transform var(--dur) var(--curva);
+}
+.panel.on{transform:none}
+.panel-cab{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--e3);
+  padding:var(--e3) var(--e4);border-bottom:1px solid var(--reticula);flex:none;
+}
+.panel-cab h2{font-size:14.5px;font-weight:600;letter-spacing:.02em}
+.panel-cab p{font-size:11px;color:var(--rotulo-tenue);margin-top:1px}
+.cerrar{width:30px;height:30px;display:grid;place-items:center;color:var(--rotulo);border:1px solid transparent}
+.cerrar:hover{color:var(--lectura);border-color:var(--reticula)}
+.panel-cuerpo{overflow-y:auto;padding:var(--e4);flex:1;min-height:0}
+.vista{display:none}
+.vista.on{display:block}
+
+.seccion{margin-bottom:var(--e5)}
+.seccion>.micro{display:block;margin-bottom:var(--e2);padding-bottom:5px;border-bottom:1px solid var(--reticula)}
+
+/* Celda elegida */
+.elegida{border:1px solid var(--reticula-viva);background:var(--hangar);padding:var(--e3) var(--e4)}
+.elegida-id{font-family:var(--mono);font-size:24px;font-weight:600;letter-spacing:.05em}
+.elegida-meta{font-size:11.5px;color:var(--rotulo);margin-top:2px}
+.elegida-cifras{display:flex;gap:var(--e5);margin-top:var(--e3);padding-top:var(--e3);border-top:1px solid var(--reticula)}
+.cifra-bloque .micro{display:block;margin-bottom:2px}
+.cifra-bloque b{font-family:var(--mono);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+
+/* Desglose T R E S — barras proporcionales, no lista de decimales */
+.desglose{display:flex;flex-direction:column;gap:9px}
+.term{display:grid;grid-template-columns:118px 1fr 52px;align-items:center;gap:var(--e3)}
+.term-nom{font-size:11.5px;color:var(--rotulo);display:flex;align-items:baseline;gap:6px}
+.term-nom b{font-family:var(--mono);font-size:14px;color:var(--lectura);font-weight:600}
+.term-riel{height:14px;background:var(--hangar);border:1px solid var(--reticula);position:relative;overflow:hidden}
+.term-riel i{position:absolute;inset:0 auto 0 0;transition:width 300ms var(--curva)}
+.term-val{font-family:var(--mono);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+.term.t i{background:var(--u1)} .term.r i{background:var(--u2)}
+.term.e i{background:var(--u4)} .term.s i{background:var(--feromona)}
+.term.s .term-val{color:var(--feromona)}
+.desglose-suma{
+  display:flex;justify-content:space-between;align-items:baseline;
+  margin-top:var(--e3);padding-top:var(--e2);border-top:1px solid var(--reticula);
+  font-size:12px;color:var(--rotulo);
+}
+.desglose-suma b{font-family:var(--mono);font-size:17px;color:var(--lectura)}
+.formula{font-family:var(--mono);font-size:11px;color:var(--rotulo-tenue);margin-top:var(--e2);line-height:1.6}
+
+/* Comparación con descartadas — visual, no tabla */
+.rival{display:grid;grid-template-columns:78px 1fr;gap:var(--e3);align-items:center;padding:9px 0;border-bottom:1px solid var(--reticula)}
+.rival:last-child{border-bottom:0}
+.rival.gana{background:linear-gradient(90deg,rgba(34,211,238,.09),transparent);margin:0 calc(var(--e2)*-1);padding-left:var(--e2);padding-right:var(--e2)}
+.rival-id{font-family:var(--mono);font-size:13px;font-weight:600}
+.rival-id small{display:block;font-family:var(--sans);font-size:10px;color:var(--rotulo-tenue);font-weight:400;letter-spacing:.05em;text-transform:uppercase}
+.rival-barras{display:flex;flex-direction:column;gap:4px}
+.rival-fila{display:grid;grid-template-columns:34px 1fr 84px;align-items:center;gap:var(--e2);font-size:10.5px;color:var(--rotulo-tenue)}
+.rival-riel{height:9px;background:var(--hangar);border:1px solid var(--reticula);position:relative}
+.rival-riel i{position:absolute;inset:0 auto 0 0}
+.rival-riel.u i{background:var(--u3)}
+.rival-riel.d i{background:var(--rotulo-tenue)}
+.rival-riel.util i{background:var(--lectura)}
+.rival.gana .rival-riel.util i{background:var(--feromona)}
+.rival-cifra{font-family:var(--mono);font-size:10.5px;text-align:right;color:var(--rotulo);font-variant-numeric:tabular-nums}
+
+.nota{
+  border-left:2px solid var(--reticula-viva);padding:2px 0 2px var(--e3);
+  font-size:12px;color:var(--rotulo);line-height:1.6;
+}
+.nota.cian{border-left-color:var(--feromona)}
+.nota.roja{border-left-color:var(--alerta)}
+.nota b{color:var(--lectura);font-weight:600}
+
+/* ---------- Sliders de parámetros ---------- */
+.slider{margin-bottom:var(--e4)}
+.slider-cab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+.slider-cab label{font-size:12px;color:var(--rotulo)}
+.slider-cab label b{color:var(--lectura);font-family:var(--mono);font-weight:600}
+.slider-cab output{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:var(--reticula-viva)}
+input[type=range]::-moz-range-track{height:3px;background:var(--reticula-viva)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;background:var(--lectura);margin-top:-5.5px;border-radius:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--lectura);border:0;border-radius:0}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(34,211,238,.5)}
+.pesos-aviso{font-size:11.5px;color:var(--rotulo-tenue);margin-top:-6px;margin-bottom:var(--e4)}
+
+/* Propuesta de ajuste de pesos: requiere aprobación humana */
+.propuesta{border:1px solid var(--u4);background:rgba(214,85,47,.07);padding:var(--e3);margin-bottom:var(--e4)}
+.propuesta h3{font-size:12.5px;font-weight:600;margin-bottom:5px;display:flex;align-items:center;gap:7px}
+.propuesta p{font-size:11.5px;color:var(--rotulo);line-height:1.6}
+.propuesta .pares{font-family:var(--mono);font-size:12px;margin:var(--e2) 0;color:var(--lectura)}
+.propuesta .acc{display:flex;gap:var(--e2);margin-top:var(--e3)}
+.propuesta .acc button{flex:1;padding:7px;font-size:12px;border:1px solid var(--reticula-viva);text-align:center}
+.propuesta .acc .si{border-color:var(--u5);color:var(--u5)}
+.propuesta .acc .si:hover{background:rgba(247,201,72,.12)}
+.propuesta .acc .no:hover{background:var(--reticula)}
+
+/* ---------- Selector de celda para inyección ---------- */
+.fila-campo{display:flex;gap:var(--e2);align-items:center;margin-bottom:var(--e3)}
+select,input[type=number]{
+  background:var(--hangar);border:1px solid var(--reticula-viva);padding:6px 8px;
+  font-family:var(--mono);font-size:12px;min-height:32px;
+}
+select{cursor:pointer}
+
+/* ---------- Curva de calibración ---------- */
+.grafico{width:100%;display:block}
+.grafico text{font-family:var(--mono);font-size:9px;fill:var(--rotulo-tenue)}
+.vacio{
+  border:1px dashed var(--reticula-viva);padding:var(--e5) var(--e4);text-align:center;
+  color:var(--rotulo-tenue);font-size:12px;line-height:1.7;
+}
+
+/* ---------- Dock del registro ---------- */
+.dock{
+  border-top:1px solid var(--reticula-viva);background:var(--consola);
+  display:flex;flex-direction:column;height:0;overflow:hidden;
+  transition:height var(--dur) var(--curva);flex:none;
+}
+.dock.on{height:236px}
+.dock-cab{display:flex;align-items:center;gap:var(--e3);padding:8px var(--e5);border-bottom:1px solid var(--reticula);flex:none}
+.dock-cab h2{font-size:12.5px;font-weight:600}
+.dock-cab .cnt{font-family:var(--mono);font-size:11.5px;color:var(--feromona);font-variant-numeric:tabular-nums}
+.dock-cab .capas{font-size:11px;color:var(--rotulo-tenue)}
+.log{overflow-y:auto;flex:1;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums}
+.log-fila{
+  display:grid;grid-template-columns:74px 62px 70px 1fr 96px;gap:var(--e3);
+  padding:3px var(--e5);border-bottom:1px solid rgba(28,38,53,.55);white-space:nowrap;
+}
+.log-fila:hover{background:var(--consola-alta)}
+.log-fila.nueva{animation:entra 500ms var(--curva)}
+@keyframes entra{from{background:rgba(34,211,238,.16)}to{background:transparent}}
+.log-t{color:var(--rotulo-tenue)}
+.log-ag{color:var(--rotulo)}
+.log-celda{color:var(--lectura);font-weight:600}
+.log-det{color:var(--rotulo);overflow:hidden;text-overflow:ellipsis}
+.log-res{text-align:right;font-weight:600}
+.res-conforme{color:var(--rotulo)}
+.res-discrepancia{color:var(--marca)}
+.res-no_verificable{color:var(--u5)}
+.res-alerta{color:var(--alerta)}
+.res-pendiente_despacho{color:var(--feromona)}
+.res-calibracion{color:var(--rotulo-tenue)}
+.res-ajuste_pesos_aprobado{color:var(--conforme)}
+
+/* ---------- Modal comparador ---------- */
+.velo{
+  position:fixed;inset:0;background:rgba(3,5,9,.86);z-index:60;
+  display:none;align-items:center;justify-content:center;padding:var(--e5);
+}
+.velo.on{display:flex}
+.modal{
+  background:var(--consola);border:1px solid var(--reticula-viva);
+  width:min(1080px,96vw);max-height:92vh;display:flex;flex-direction:column;
+}
+.modal-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--e4);padding:var(--e4) var(--e5);border-bottom:1px solid var(--reticula)}
+.modal-cab h2{font-size:19px;font-weight:600}
+.modal-cab p{font-size:12px;color:var(--rotulo);margin-top:3px;max-width:62ch}
+.modal-cuerpo{padding:var(--e4) var(--e5) var(--e5);overflow-y:auto}
+.veredicto{
+  border:1px solid var(--feromona);background:rgba(34,211,238,.06);
+  padding:var(--e3) var(--e4);margin-bottom:var(--e4);font-size:14px;line-height:1.6;
+}
+.veredicto b{color:var(--lectura);font-weight:600}
+.veredicto .n{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--feromona);font-weight:600}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:1px;background:var(--reticula);border:1px solid var(--reticula);margin-bottom:var(--e5)}
+.tarjeta{background:var(--consola);padding:var(--e3) var(--e4)}
+.tarjeta .micro{display:block;margin-bottom:5px}
+.par{display:flex;justify-content:space-between;align-items:baseline;gap:var(--e3);
+  font-family:var(--mono);font-size:12.5px;padding:3px 0;font-variant-numeric:tabular-nums}
+.par span:first-child{font-family:var(--sans);font-size:11.5px;color:var(--rotulo-tenue);flex:1 1 auto}
+.par span:last-child{flex:0 0 auto;white-space:nowrap}
+.par.fero span:last-child{color:var(--feromona);font-weight:600}
+.par.fija span:last-child{color:var(--rotulo)}
+.panel-cuerpo .par{border-bottom:1px solid rgba(28,38,53,.6);padding:5px 0}
+.panel-cuerpo .par:last-child{border-bottom:0}
+/* Tabla del comparador: rejilla de instrumento, sin tarjetas ni sombras. */
+.tabla-cmp{width:100%;border-collapse:collapse;margin-top:var(--e5);font-size:12.5px}
+.tabla-cmp th,.tabla-cmp td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--reticula)}
+.tabla-cmp thead th{
+  font-size:10.5px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--rotulo-tenue);text-align:right;border-bottom:1px solid var(--reticula-viva);
+}
+.tabla-cmp thead th[colspan]{text-align:center}
+.tabla-cmp tr.sub th{text-transform:none;letter-spacing:0;font-size:11px;padding-top:2px;border-bottom:1px solid var(--reticula-viva)}
+.tabla-cmp th:first-child,.tabla-cmp td:first-child{text-align:left}
+.tabla-cmp td:first-child{font-size:13px}
+.tabla-cmp td:first-child small{display:block;font-size:10.5px;color:var(--rotulo-tenue);font-weight:400}
+.tabla-cmp td.cif{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--rotulo)}
+.tabla-cmp td.cif.fero{color:var(--lectura);font-weight:600}
+.tabla-cmp td.cif.bien{color:var(--feromona);font-weight:600}
+.tabla-cmp td.cif.mal{color:var(--u4)}
+.tabla-cmp tbody tr:last-child td{border-bottom:0}
+
+.corriendo{text-align:center;padding:var(--e6) 0;color:var(--rotulo)}
+.corriendo .barra{height:3px;background:var(--reticula);margin:var(--e4) auto 0;max-width:380px;position:relative;overflow:hidden}
+.corriendo .barra i{position:absolute;inset:0 auto 0 0;background:var(--feromona);transition:width 120ms linear}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+@media (max-width:1460px){
+  .controles{gap:var(--e2);padding:8px var(--e4)}
+  .btn{padding:6px 9px;font-size:12px}
+  .vel button{padding:6px 7px}
+  .rotulo-largo{display:none}
+}
+@media (max-width:1100px){
+  .marca-bloque{min-width:0;padding:var(--e2) var(--e3)}
+  .marca-txt p{display:none}
+  .metrica-valor{font-size:23px}
+  .panel{width:min(400px,68vw)}
+}
+
+#mapa3d{display:block;width:100%;height:100%}
+.escena{position:relative;min-height:0}

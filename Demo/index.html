@@ -1,0 +1,3247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FEROMAP — Auditoría estigmérgica de inventario</title>
+<style>
+/* ============================================================================
+   FEROMAP — Dirección visual
+   Consola de sala de control, no dashboard genérico.
+   Regla rectora: el color saturado pertenece al mapa. Los controles son grises.
+   El cian (--feromona) está reservado en exclusiva al contagio de sospecha.
+   ========================================================================== */
+:root{
+  --hangar:#06090F;        /* fondo: la nave a oscuras */
+  --consola:#0D131C;       /* superficie de instrumento */
+  --consola-alta:#131B27;  /* superficie elevada (paneles, modal) */
+  --reticula:#1C2635;      /* línea de 1px; no usamos sombras difusas */
+  --reticula-viva:#2C3B50;
+  --rotulo:#7F8FA6;        /* texto secundario */
+  --rotulo-tenue:#586A82;
+  --lectura:#E8EEF6;       /* texto principal y cifras */
+  --feromona:#22D3EE;      /* CANAL EXCLUSIVO: sospecha contagiada */
+  --alerta:#FF4D6A;        /* contradicción RFID/visión */
+  --conforme:#4ADE80;
+  --marca:#FFFFFF;         /* discrepancia confirmada / agente */
+
+  /* Rampa de urgencia: frío -> cálido, luminancia monótona creciente.
+     Sin verdes ni cianes: esos canales están reservados. */
+  --u0:#18222F; --u1:#1E3A64; --u2:#4B3A82; --u3:#9B3564; --u4:#D6552F; --u5:#F7C948;
+
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --e1:4px; --e2:8px; --e3:12px; --e4:16px; --e5:24px; --e6:32px;
+  --dur:220ms; --curva:cubic-bezier(.22,.61,.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--hangar); color:var(--lectura); font-family:var(--sans);
+  font-size:13px; line-height:1.5; overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* Toda cifra usa figuras tabulares: los números no bailan al actualizarse. */
+.cifra,.metrica-valor,.log-fila,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--feromona);outline-offset:2px}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--reticula-viva);border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:var(--rotulo-tenue)}
+
+.micro{font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--rotulo-tenue)}
+
+/* ---------- Estructura ---------- */
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100dvh;width:100vw}
+
+/* ---------- Barra superior: identidad + métricas de primer plano ---------- */
+.barra{
+  display:flex;align-items:stretch;gap:0;
+  border-bottom:1px solid var(--reticula);background:var(--consola);
+}
+.marca-bloque{
+  display:flex;align-items:center;gap:var(--e3);padding:var(--e3) var(--e5);
+  border-right:1px solid var(--reticula);min-width:230px;
+}
+.marca-glifo{width:26px;height:26px;flex:none}
+.marca-txt h1{font-size:16px;font-weight:650;letter-spacing:.14em;line-height:1.1}
+.marca-txt p{font-size:10.5px;color:var(--rotulo-tenue);letter-spacing:.04em;margin-top:2px}
+
+.estado-fase{
+  display:flex;align-items:center;gap:var(--e2);padding:0 var(--e4);
+  border-right:1px solid var(--reticula);white-space:nowrap;
+}
+.punto{width:7px;height:7px;border-radius:50%;background:var(--rotulo);flex:none}
+.punto.vivo{background:var(--feromona);animation:latir 2s infinite}
+.punto.frio{background:var(--u4)}
+@keyframes latir{0%,100%{opacity:1}50%{opacity:.25}}
+.fase-txt strong{display:block;font-size:12.5px;font-weight:600}
+.fase-txt span{display:block;font-size:10.5px;color:var(--rotulo-tenue)}
+
+.metricas{display:flex;flex:1;min-width:0}
+.metrica{
+  flex:1;min-width:0;padding:10px var(--e4) 12px;border-right:1px solid var(--reticula);
+  display:flex;flex-direction:column;justify-content:center;
+}
+.metrica:last-child{border-right:0}
+.metrica-rotulo{font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo-tenue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metrica-valor{font-size:30px;font-weight:600;line-height:1.05;margin-top:3px;letter-spacing:-.01em}
+.metrica-valor .sec{font-size:16px;color:var(--rotulo);font-weight:400}
+.metrica-valor .uni{font-size:14px;color:var(--rotulo);font-weight:400;margin-left:2px}
+.metrica-pie{margin-top:5px;height:14px;line-height:14px;font-size:11px;color:var(--rotulo-tenue);
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metrica-barra{height:2px;background:var(--reticula);margin-top:6px;position:relative;overflow:hidden}
+.metrica-barra i{position:absolute;inset:0 auto 0 0;background:var(--lectura);transition:width var(--dur) var(--curva)}
+
+/* ---------- Escena: el mapa manda ---------- */
+.escena{position:relative;overflow:hidden;background:var(--hangar);min-height:0}
+#mapa{display:block;width:100%;height:100%;touch-action:none}
+
+.escena-cabecera{
+  position:absolute;top:var(--e4);left:var(--e5);right:var(--e5);
+  display:flex;align-items:flex-start;justify-content:space-between;gap:var(--e4);
+  pointer-events:none;
+}
+.leyenda{pointer-events:auto;display:flex;flex-direction:column;gap:9px}
+.leyenda-rampa{display:flex;align-items:center;gap:var(--e2)}
+.rampa-caja{display:inline-block;position:relative;width:210px}
+.rampa{
+  display:block;width:210px;height:9px;border:1px solid var(--reticula-viva);
+  background:linear-gradient(90deg,var(--u0),var(--u1) 20%,var(--u2) 40%,var(--u3) 60%,var(--u4) 80%,var(--u5));
+}
+.rampa-marcas{display:block;position:relative;height:13px;margin-top:2px}
+.rampa-marcas b{
+  position:absolute;transform:translateX(-50%);font-family:var(--mono);
+  font-size:9.5px;font-weight:400;color:var(--rotulo-tenue);font-variant-numeric:tabular-nums;
+}
+.leyenda-claves{display:flex;flex-wrap:wrap;gap:4px 14px}
+.clave{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--rotulo)}
+.clave svg{flex:none}
+
+.aviso{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:var(--e4);
+  background:var(--consola-alta);border:1px solid var(--reticula-viva);
+  padding:9px var(--e4);max-width:min(720px,80vw);
+  display:none;align-items:center;gap:var(--e3);
+}
+.aviso.on{display:flex}
+.aviso .paso{font-family:var(--mono);font-size:11px;color:var(--feromona);letter-spacing:.06em}
+.aviso p{font-size:14px}
+.aviso.reg{border-color:rgba(34,211,238,.45)}
+
+/* Rótulo flotante del momento de feromona */
+.destello{
+  position:absolute;pointer-events:none;
+  border:1px solid var(--feromona);background:rgba(6,20,26,.94);
+  padding:6px 11px;font-family:var(--mono);font-size:12px;color:var(--feromona);
+  letter-spacing:.03em;white-space:nowrap;transform:translate(-50%,-160%);
+  opacity:0;transition:opacity 260ms linear;
+}
+.destello.on{opacity:1}
+
+/* Sonda de celda (hover) — el color no es la única fuente de dato */
+.sonda{
+  position:absolute;pointer-events:none;z-index:5;
+  background:var(--consola-alta);border:1px solid var(--reticula-viva);
+  padding:8px 11px;font-size:12px;min-width:172px;display:none;
+}
+.sonda.on{display:block}
+.sonda b{font-family:var(--mono);font-size:13px;letter-spacing:.04em}
+.sonda dl{display:grid;grid-template-columns:auto 1fr;gap:2px var(--e3);margin-top:6px}
+.sonda dt{color:var(--rotulo-tenue);font-size:11px}
+.sonda dd{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;text-align:right}
+
+/* ---------- Barra de controles ---------- */
+.controles{
+  display:flex;align-items:center;gap:var(--e3);padding:9px var(--e5);
+  border-top:1px solid var(--reticula);background:var(--consola);flex-wrap:wrap;
+}
+.grupo{display:flex;align-items:center;gap:1px;border:1px solid var(--reticula);background:var(--hangar)}
+.btn{
+  display:inline-flex;align-items:center;gap:7px;padding:7px 12px;min-height:34px;
+  color:var(--rotulo);font-size:12.5px;font-weight:500;
+  transition:background 140ms linear,color 140ms linear;white-space:nowrap;
+}
+.btn:hover{background:var(--consola-alta);color:var(--lectura)}
+.btn[aria-pressed="true"],.btn.on{background:var(--reticula);color:var(--lectura)}
+.btn svg{flex:none}
+.btn-suelto{border:1px solid var(--reticula);background:var(--hangar)}
+.btn-clave{border-color:var(--reticula-viva);color:var(--lectura)}
+.btn-clave:hover{background:var(--reticula)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.vel{display:flex;align-items:center;gap:1px}
+.vel button{padding:7px 10px;min-height:34px;font-family:var(--mono);font-size:12px;color:var(--rotulo-tenue)}
+.vel button:hover{color:var(--lectura)}
+.vel button[aria-pressed="true"]{background:var(--reticula);color:var(--lectura)}
+.reloj{font-family:var(--mono);font-size:12.5px;color:var(--rotulo);font-variant-numeric:tabular-nums;white-space:nowrap}
+.reloj b{color:var(--lectura);font-weight:600}
+.separador{flex:1}
+</style>
+<style>
+/* ---------- Panel lateral: el detalle vive a un clic, no compite con el mapa ---------- */
+.panel{
+  position:absolute;top:0;right:0;bottom:0;width:min(430px,40vw);
+  background:var(--consola);border-left:1px solid var(--reticula-viva);
+  display:flex;flex-direction:column;z-index:20;
+  transform:translateX(101%);transition:transform var(--dur) var(--curva);
+}
+.panel.on{transform:none}
+.panel-cab{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--e3);
+  padding:var(--e3) var(--e4);border-bottom:1px solid var(--reticula);flex:none;
+}
+.panel-cab h2{font-size:14.5px;font-weight:600;letter-spacing:.02em}
+.panel-cab p{font-size:11px;color:var(--rotulo-tenue);margin-top:1px}
+.cerrar{width:30px;height:30px;display:grid;place-items:center;color:var(--rotulo);border:1px solid transparent}
+.cerrar:hover{color:var(--lectura);border-color:var(--reticula)}
+.panel-cuerpo{overflow-y:auto;padding:var(--e4);flex:1;min-height:0}
+.vista{display:none}
+.vista.on{display:block}
+
+.seccion{margin-bottom:var(--e5)}
+.seccion>.micro{display:block;margin-bottom:var(--e2);padding-bottom:5px;border-bottom:1px solid var(--reticula)}
+
+/* Celda elegida */
+.elegida{border:1px solid var(--reticula-viva);background:var(--hangar);padding:var(--e3) var(--e4)}
+.elegida-id{font-family:var(--mono);font-size:24px;font-weight:600;letter-spacing:.05em}
+.elegida-meta{font-size:11.5px;color:var(--rotulo);margin-top:2px}
+.elegida-cifras{display:flex;gap:var(--e5);margin-top:var(--e3);padding-top:var(--e3);border-top:1px solid var(--reticula)}
+.cifra-bloque .micro{display:block;margin-bottom:2px}
+.cifra-bloque b{font-family:var(--mono);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+
+/* Desglose T R E S — barras proporcionales, no lista de decimales */
+.desglose{display:flex;flex-direction:column;gap:9px}
+.term{display:grid;grid-template-columns:118px 1fr 52px;align-items:center;gap:var(--e3)}
+.term-nom{font-size:11.5px;color:var(--rotulo);display:flex;align-items:baseline;gap:6px}
+.term-nom b{font-family:var(--mono);font-size:14px;color:var(--lectura);font-weight:600}
+.term-riel{height:14px;background:var(--hangar);border:1px solid var(--reticula);position:relative;overflow:hidden}
+.term-riel i{position:absolute;inset:0 auto 0 0;transition:width 300ms var(--curva)}
+.term-val{font-family:var(--mono);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+.term.t i{background:var(--u1)} .term.r i{background:var(--u2)}
+.term.e i{background:var(--u4)} .term.s i{background:var(--feromona)}
+.term.s .term-val{color:var(--feromona)}
+.desglose-suma{
+  display:flex;justify-content:space-between;align-items:baseline;
+  margin-top:var(--e3);padding-top:var(--e2);border-top:1px solid var(--reticula);
+  font-size:12px;color:var(--rotulo);
+}
+.desglose-suma b{font-family:var(--mono);font-size:17px;color:var(--lectura)}
+.formula{font-family:var(--mono);font-size:11px;color:var(--rotulo-tenue);margin-top:var(--e2);line-height:1.6}
+
+/* Comparación con descartadas — visual, no tabla */
+.rival{display:grid;grid-template-columns:78px 1fr;gap:var(--e3);align-items:center;padding:9px 0;border-bottom:1px solid var(--reticula)}
+.rival:last-child{border-bottom:0}
+.rival.gana{background:linear-gradient(90deg,rgba(34,211,238,.09),transparent);margin:0 calc(var(--e2)*-1);padding-left:var(--e2);padding-right:var(--e2)}
+.rival-id{font-family:var(--mono);font-size:13px;font-weight:600}
+.rival-id small{display:block;font-family:var(--sans);font-size:10px;color:var(--rotulo-tenue);font-weight:400;letter-spacing:.05em;text-transform:uppercase}
+.rival-barras{display:flex;flex-direction:column;gap:4px}
+.rival-fila{display:grid;grid-template-columns:34px 1fr 84px;align-items:center;gap:var(--e2);font-size:10.5px;color:var(--rotulo-tenue)}
+.rival-riel{height:9px;background:var(--hangar);border:1px solid var(--reticula);position:relative}
+.rival-riel i{position:absolute;inset:0 auto 0 0}
+.rival-riel.u i{background:var(--u3)}
+.rival-riel.d i{background:var(--rotulo-tenue)}
+.rival-riel.util i{background:var(--lectura)}
+.rival.gana .rival-riel.util i{background:var(--feromona)}
+.rival-cifra{font-family:var(--mono);font-size:10.5px;text-align:right;color:var(--rotulo);font-variant-numeric:tabular-nums}
+
+.nota{
+  border-left:2px solid var(--reticula-viva);padding:2px 0 2px var(--e3);
+  font-size:12px;color:var(--rotulo);line-height:1.6;
+}
+.nota.cian{border-left-color:var(--feromona)}
+.nota.roja{border-left-color:var(--alerta)}
+.nota b{color:var(--lectura);font-weight:600}
+
+/* ---------- Sliders de parámetros ---------- */
+.slider{margin-bottom:var(--e4)}
+.slider-cab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+.slider-cab label{font-size:12px;color:var(--rotulo)}
+.slider-cab label b{color:var(--lectura);font-family:var(--mono);font-weight:600}
+.slider-cab output{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:var(--reticula-viva)}
+input[type=range]::-moz-range-track{height:3px;background:var(--reticula-viva)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;background:var(--lectura);margin-top:-5.5px;border-radius:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;background:var(--lectura);border:0;border-radius:0}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(34,211,238,.5)}
+.pesos-aviso{font-size:11.5px;color:var(--rotulo-tenue);margin-top:-6px;margin-bottom:var(--e4)}
+
+/* Propuesta de ajuste de pesos: requiere aprobación humana */
+.propuesta{border:1px solid var(--u4);background:rgba(214,85,47,.07);padding:var(--e3);margin-bottom:var(--e4)}
+.propuesta h3{font-size:12.5px;font-weight:600;margin-bottom:5px;display:flex;align-items:center;gap:7px}
+.propuesta p{font-size:11.5px;color:var(--rotulo);line-height:1.6}
+.propuesta .pares{font-family:var(--mono);font-size:12px;margin:var(--e2) 0;color:var(--lectura)}
+.propuesta .acc{display:flex;gap:var(--e2);margin-top:var(--e3)}
+.propuesta .acc button{flex:1;padding:7px;font-size:12px;border:1px solid var(--reticula-viva);text-align:center}
+.propuesta .acc .si{border-color:var(--u5);color:var(--u5)}
+.propuesta .acc .si:hover{background:rgba(247,201,72,.12)}
+.propuesta .acc .no:hover{background:var(--reticula)}
+
+/* ---------- Selector de celda para inyección ---------- */
+.fila-campo{display:flex;gap:var(--e2);align-items:center;margin-bottom:var(--e3)}
+select,input[type=number]{
+  background:var(--hangar);border:1px solid var(--reticula-viva);padding:6px 8px;
+  font-family:var(--mono);font-size:12px;min-height:32px;
+}
+select{cursor:pointer}
+
+/* ---------- Curva de calibración ---------- */
+.grafico{width:100%;display:block}
+.grafico text{font-family:var(--mono);font-size:9px;fill:var(--rotulo-tenue)}
+.vacio{
+  border:1px dashed var(--reticula-viva);padding:var(--e5) var(--e4);text-align:center;
+  color:var(--rotulo-tenue);font-size:12px;line-height:1.7;
+}
+
+/* ---------- Dock del registro ---------- */
+.dock{
+  border-top:1px solid var(--reticula-viva);background:var(--consola);
+  display:flex;flex-direction:column;height:0;overflow:hidden;
+  transition:height var(--dur) var(--curva);flex:none;
+}
+.dock.on{height:236px}
+.dock-cab{display:flex;align-items:center;gap:var(--e3);padding:8px var(--e5);border-bottom:1px solid var(--reticula);flex:none}
+.dock-cab h2{font-size:12.5px;font-weight:600}
+.dock-cab .cnt{font-family:var(--mono);font-size:11.5px;color:var(--feromona);font-variant-numeric:tabular-nums}
+.dock-cab .capas{font-size:11px;color:var(--rotulo-tenue)}
+.log{overflow-y:auto;flex:1;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums}
+.log-fila{
+  display:grid;grid-template-columns:74px 62px 70px 1fr 96px;gap:var(--e3);
+  padding:3px var(--e5);border-bottom:1px solid rgba(28,38,53,.55);white-space:nowrap;
+}
+.log-fila:hover{background:var(--consola-alta)}
+.log-fila.nueva{animation:entra 500ms var(--curva)}
+@keyframes entra{from{background:rgba(34,211,238,.16)}to{background:transparent}}
+.log-t{color:var(--rotulo-tenue)}
+.log-ag{color:var(--rotulo)}
+.log-celda{color:var(--lectura);font-weight:600}
+.log-det{color:var(--rotulo);overflow:hidden;text-overflow:ellipsis}
+.log-res{text-align:right;font-weight:600}
+.res-conforme{color:var(--rotulo)}
+.res-discrepancia{color:var(--marca)}
+.res-no_verificable{color:var(--u5)}
+.res-alerta{color:var(--alerta)}
+
+/* ---------- Modal comparador ---------- */
+.velo{
+  position:fixed;inset:0;background:rgba(3,5,9,.86);z-index:60;
+  display:none;align-items:center;justify-content:center;padding:var(--e5);
+}
+.velo.on{display:flex}
+.modal{
+  background:var(--consola);border:1px solid var(--reticula-viva);
+  width:min(1080px,96vw);max-height:92vh;display:flex;flex-direction:column;
+}
+.modal-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--e4);padding:var(--e4) var(--e5);border-bottom:1px solid var(--reticula)}
+.modal-cab h2{font-size:19px;font-weight:600}
+.modal-cab p{font-size:12px;color:var(--rotulo);margin-top:3px;max-width:62ch}
+.modal-cuerpo{padding:var(--e4) var(--e5) var(--e5);overflow-y:auto}
+.veredicto{
+  border:1px solid var(--feromona);background:rgba(34,211,238,.06);
+  padding:var(--e3) var(--e4);margin-bottom:var(--e4);font-size:14px;line-height:1.6;
+}
+.veredicto b{color:var(--lectura);font-weight:600}
+.veredicto .n{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--feromona);font-weight:600}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:1px;background:var(--reticula);border:1px solid var(--reticula);margin-bottom:var(--e5)}
+.tarjeta{background:var(--consola);padding:var(--e3) var(--e4)}
+.tarjeta .micro{display:block;margin-bottom:5px}
+.par{display:flex;justify-content:space-between;align-items:baseline;gap:var(--e3);
+  font-family:var(--mono);font-size:12.5px;padding:3px 0;font-variant-numeric:tabular-nums}
+.par span:first-child{font-family:var(--sans);font-size:11.5px;color:var(--rotulo-tenue);flex:1 1 auto}
+.par span:last-child{flex:0 0 auto;white-space:nowrap}
+.par.fero span:last-child{color:var(--feromona);font-weight:600}
+.par.fija span:last-child{color:var(--rotulo)}
+.panel-cuerpo .par{border-bottom:1px solid rgba(28,38,53,.6);padding:5px 0}
+.panel-cuerpo .par:last-child{border-bottom:0}
+/* Tabla del comparador: rejilla de instrumento, sin tarjetas ni sombras. */
+.tabla-cmp{width:100%;border-collapse:collapse;margin-top:var(--e5);font-size:12.5px}
+.tabla-cmp th,.tabla-cmp td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--reticula)}
+.tabla-cmp thead th{
+  font-size:10.5px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--rotulo-tenue);text-align:right;border-bottom:1px solid var(--reticula-viva);
+}
+.tabla-cmp thead th[colspan]{text-align:center}
+.tabla-cmp tr.sub th{text-transform:none;letter-spacing:0;font-size:11px;padding-top:2px;border-bottom:1px solid var(--reticula-viva)}
+.tabla-cmp th:first-child,.tabla-cmp td:first-child{text-align:left}
+.tabla-cmp td:first-child{font-size:13px}
+.tabla-cmp td:first-child small{display:block;font-size:10.5px;color:var(--rotulo-tenue);font-weight:400}
+.tabla-cmp td.cif{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--rotulo)}
+.tabla-cmp td.cif.fero{color:var(--lectura);font-weight:600}
+.tabla-cmp td.cif.bien{color:var(--feromona);font-weight:600}
+.tabla-cmp td.cif.mal{color:var(--u4)}
+.tabla-cmp tbody tr:last-child td{border-bottom:0}
+
+.corriendo{text-align:center;padding:var(--e6) 0;color:var(--rotulo)}
+.corriendo .barra{height:3px;background:var(--reticula);margin:var(--e4) auto 0;max-width:380px;position:relative;overflow:hidden}
+.corriendo .barra i{position:absolute;inset:0 auto 0 0;background:var(--feromona);transition:width 120ms linear}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+@media (max-width:1460px){
+  .controles{gap:var(--e2);padding:8px var(--e4)}
+  .btn{padding:6px 9px;font-size:12px}
+  .vel button{padding:6px 7px}
+  .rotulo-largo{display:none}
+}
+@media (max-width:1100px){
+  .marca-bloque{min-width:0;padding:var(--e2) var(--e3)}
+  .marca-txt p{display:none}
+  .metrica-valor{font-size:23px}
+  .panel{width:min(400px,68vw)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ================= BARRA SUPERIOR ================= -->
+  <header class="barra">
+    <div class="marca-bloque">
+      <svg class="marca-glifo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="19" height="19" stroke="#2C3B50"/>
+        <circle cx="12" cy="12" r="2.4" fill="#22D3EE"/>
+        <circle cx="12" cy="12" r="5.6" stroke="#22D3EE" stroke-opacity=".55"/>
+        <circle cx="12" cy="12" r="8.8" stroke="#22D3EE" stroke-opacity=".22"/>
+        <rect x="5" y="5" width="2.6" height="2.6" fill="#D6552F"/>
+        <rect x="16.4" y="16.4" width="2.6" height="2.6" fill="#4B3A82"/>
+      </svg>
+      <div class="marca-txt">
+        <h1>FEROMAP</h1>
+        <p>Auditoría estigmérgica de inventario</p>
+      </div>
+    </div>
+
+    <div class="estado-fase">
+      <span class="punto frio" id="puntoFase"></span>
+      <div class="fase-txt">
+        <strong id="faseNombre">Arranque en frío</strong>
+        <span id="faseDetalle">sembrando estado inicial</span>
+      </div>
+    </div>
+
+    <!-- Tres métricas en primer plano. El resto vive en el panel de métricas. -->
+    <div class="metricas">
+      <div class="metrica">
+        <div class="metrica-rotulo">Discrepancias detectadas</div>
+        <div class="metrica-valor cifra"><span id="mDetectadas">0</span><span class="sec"> / <span id="mExistentes">0</span></span></div>
+        <div class="metrica-barra"><i id="mBarraDet" style="width:0%"></i></div>
+        <div class="metrica-pie" id="mPieDisc">ninguna abierta</div>
+      </div>
+      <div class="metrica">
+        <div class="metrica-rotulo">Confianza de bodega <span style="text-transform:none;letter-spacing:0">(pond. valor)</span></div>
+        <div class="metrica-valor cifra"><span id="mConfianza">0.00</span></div>
+        <div class="metrica-barra"><i id="mBarraConf" style="width:0%"></i></div>
+        <div class="metrica-pie" id="mPieConf">sin verificaciones</div>
+      </div>
+      <div class="metrica">
+        <div class="metrica-rotulo">Distancia recorrida</div>
+        <div class="metrica-valor cifra"><span id="mDistancia">0</span><span class="uni">pos</span></div>
+        <div class="metrica-pie"><span id="mBateria">flota al 100 %</span> · <span id="mCiclos">0</span> ciclos de batería</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= ESCENA: EL MAPA MANDA ================= -->
+  <div class="escena" id="escena">
+    <canvas id="mapa" role="img" tabindex="0"
+      aria-label="Mapa de la bodega en vista de planta. Los tres niveles se muestran como capas contiguas; ocho pasillos de A a H agrupados en pares que comparten corredor de circulación, con veinte posiciones cada uno. El color de cada celda codifica su urgencia. Los valores exactos de cada celda están en el panel de decisión y en las métricas."></canvas>
+
+    <div class="escena-cabecera">
+      <div class="leyenda">
+        <div class="leyenda-rampa">
+          <span class="micro">Urgencia U</span>
+          <span class="rampa-caja">
+            <span class="rampa" role="img" aria-label="Escala de urgencia de 0.0 a 1.0, de frío a cálido"></span>
+            <span class="rampa-marcas" id="rampaMarcas"></span>
+          </span>
+        </div>
+        <div class="leyenda-claves">
+          <span class="clave"><svg width="13" height="13" aria-hidden="true"><rect x="1.5" y="1.5" width="10" height="10" fill="none" stroke="#22D3EE" stroke-width="1.6"/></svg>Feromona S</span>
+          <span class="clave"><svg width="13" height="13" aria-hidden="true"><path d="M6.5 1.6 11.4 6.5 6.5 11.4 1.6 6.5Z" fill="#fff"/></svg>Discrepancia abierta</span>
+          <span class="clave"><svg width="13" height="13" aria-hidden="true"><path d="M6.5 2.2 10.8 6.5 6.5 10.8 2.2 6.5Z" fill="none" stroke="#fff" stroke-opacity=".55"/></svg>Corregida en WMS</span>
+          <span class="clave"><svg width="13" height="13" aria-hidden="true"><path d="M2 2 11 11M11 2 2 11" stroke="#F7C948" stroke-width="1.5"/></svg>No verificable</span>
+          <span class="clave"><svg width="13" height="13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.4" fill="none" stroke="#FF4D6A" stroke-width="1.6"/><circle cx="6.5" cy="6.5" r="1.4" fill="#FF4D6A"/></svg>Contradicción</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="destello" id="destello"></div>
+    <div class="sonda" id="sonda"></div>
+    <div class="aviso" id="aviso"><span class="paso" id="avisoPaso"></span><p id="avisoTexto"></p></div>
+
+    <!-- ============ PANEL LATERAL (vistas excluyentes) ============ -->
+    <aside class="panel" id="panel" aria-hidden="true">
+      <div class="panel-cab">
+        <div>
+          <h2 id="panelTitulo">Panel</h2>
+          <p id="panelSubtitulo"></p>
+        </div>
+        <button class="cerrar" id="btnCerrarPanel" aria-label="Cerrar panel">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+      </div>
+      <div class="panel-cuerpo">
+
+        <!-- ---- VISTA: DECISIÓN ---- -->
+        <section class="vista" id="vDecision">
+          <div class="seccion">
+            <div class="elegida">
+              <div class="elegida-id" id="dCeldaId">—</div>
+              <div class="elegida-meta" id="dCeldaMeta"></div>
+              <div class="elegida-cifras">
+                <div class="cifra-bloque"><span class="micro">Urgencia U</span><b id="dU">—</b></div>
+                <div class="cifra-bloque"><span class="micro">Dist. ruta</span><b id="dDist">—</b></div>
+                <div class="cifra-bloque"><span class="micro">Utilidad</span><b id="dUtil" style="color:var(--feromona)">—</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Desglose de la urgencia</span>
+            <div class="desglose">
+              <div class="term t"><div class="term-nom"><b>T</b> antigüedad</div><div class="term-riel"><i id="bT"></i></div><div class="term-val" id="vT">—</div></div>
+              <div class="term r"><div class="term-nom"><b>R</b> rotación</div><div class="term-riel"><i id="bR"></i></div><div class="term-val" id="vR">—</div></div>
+              <div class="term e"><div class="term-nom"><b>E</b> caducidad</div><div class="term-riel"><i id="bE"></i></div><div class="term-val" id="vE">—</div></div>
+              <div class="term s"><div class="term-nom"><b>S</b> feromona</div><div class="term-riel"><i id="bS"></i></div><div class="term-val" id="vS">—</div></div>
+            </div>
+            <div class="desglose-suma"><span>U = m·[w₁T + w₂R + w₃E] + S</span><b id="dSuma">—</b></div>
+            <p class="formula" id="dMadurez"></p>
+            <p class="formula" id="dFormula"></p>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Por qué esta y no las más urgentes</span>
+            <div id="dRivales"></div>
+            <p class="nota cian" style="margin-top:var(--e3)">
+              Utilidad = <b>U / (1 + dist_ruta/D_ref)^β</b>. Es la regla de transición del algoritmo
+              de colonia de hormigas: rastro dividido por distancia elevada a un exponente.
+              Por eso el agente prefiere una celda menos urgente pero alcanzable.
+            </p>
+          </div>
+
+          <div class="seccion" id="dSecFeromona" style="display:none">
+            <span class="micro">Contención de cascada</span>
+            <p class="nota cian">
+              <b>S acotada</b> a S_max = 1.0 · <b>radio duro</b> k: fuera del vecindario el aporte es
+              exactamente cero · <b>emisión única</b>: una discrepancia deposita feromona una sola vez.
+            </p>
+          </div>
+        </section>
+
+        <!-- ---- VISTA: PARÁMETROS ---- -->
+        <section class="vista" id="vParametros">
+          <div class="seccion">
+            <span class="micro">Pesos de urgencia — requieren aprobación</span>
+            <div id="propuestaHueco"></div>
+            <div class="slider"><div class="slider-cab"><label for="sw1"><b>w₁</b> antigüedad T</label><output id="ow1">0.45</output></div><input type="range" id="sw1" min="0" max="1" step="0.01" value="0.45"></div>
+            <div class="slider"><div class="slider-cab"><label for="sw2"><b>w₂</b> rotación R</label><output id="ow2">0.35</output></div><input type="range" id="sw2" min="0" max="1" step="0.01" value="0.35"></div>
+            <div class="slider"><div class="slider-cab"><label for="sw3"><b>w₃</b> caducidad E</label><output id="ow3">0.20</output></div><input type="range" id="sw3" min="0" max="1" step="0.01" value="0.20"></div>
+            <p class="pesos-aviso">Se normalizan automáticamente para sumar 1. Cambian a dónde va el agente, por eso el sistema nunca los ajusta solo.</p>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Feromona de sospecha</span>
+            <div class="slider"><div class="slider-cab"><label for="sS0"><b>S₀</b> depósito inicial</label><output id="oS0">0.60</output></div><input type="range" id="sS0" min="0" max="1" step="0.05" value="0.6"></div>
+            <div class="slider"><div class="slider-cab"><label for="sRho"><b>ρ</b> caída por distancia</label><output id="oRho">0.50</output></div><input type="range" id="sRho" min="0.1" max="0.9" step="0.05" value="0.5"></div>
+            <div class="slider"><div class="slider-cab"><label for="sK"><b>k</b> radio de vecindario</label><output id="oK">2</output></div><input type="range" id="sK" min="1" max="4" step="1" value="2"></div>
+            <div class="slider"><div class="slider-cab"><label for="sLambda"><b>λ</b> evaporación por hora</label><output id="oLambda">0.90</output></div><input type="range" id="sLambda" min="0.5" max="0.99" step="0.01" value="0.9"></div>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Selección de objetivo</span>
+            <div class="slider"><div class="slider-cab"><label for="sBeta"><b>β</b> penalización por distancia</label><output id="oBeta">2.0</output></div><input type="range" id="sBeta" min="0" max="4" step="0.1" value="2"></div>
+            <div class="slider"><div class="slider-cab"><label for="sAgentes"><b>n</b> agentes en operación</label><output id="oAgentes">2</output></div><input type="range" id="sAgentes" min="1" max="4" step="1" value="2"></div>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Inyectar discrepancia</span>
+            <div class="fila-campo">
+              <select id="injPasillo" aria-label="Pasillo"></select>
+              <select id="injPos" aria-label="Posición"></select>
+              <select id="injNivel" aria-label="Nivel"></select>
+            </div>
+            <div class="fila-campo">
+              <button class="btn btn-suelto btn-clave" id="btnInyectar" style="flex:1;justify-content:center">Inyectar en celda</button>
+              <button class="btn btn-suelto" id="btnInyectarClus" style="flex:1;justify-content:center">Inyectar clúster</button>
+            </div>
+            <p class="nota">La discrepancia queda en el mundo físico. El agente aún no la conoce: la descubrirá al auditar, y solo entonces emitirá feromona.</p>
+          </div>
+
+          <div class="seccion">
+            <span class="micro">Semilla del generador</span>
+            <div class="fila-campo">
+              <input type="number" id="injSemilla" value="20260904" style="flex:1">
+              <button class="btn btn-suelto" id="btnResembrar">Regenerar bodega</button>
+            </div>
+            <p class="nota">Toda la aleatoriedad deriva de esta semilla. El comparador la reutiliza para correr ambas estrategias sobre exactamente la misma bodega.</p>
+          </div>
+        </section>
+
+        <!-- ---- VISTA: CALIBRACIÓN ---- -->
+        <section class="vista" id="vCalibracion">
+          <div class="seccion">
+            <span class="micro">Confianza predicha vs. acierto real</span>
+            <div id="calibContenido"></div>
+          </div>
+          <div class="seccion">
+            <span class="micro">Ajustes automáticos aplicados</span>
+            <div id="calibAjustes"></div>
+            <p class="nota cian" style="margin-top:var(--e3)">
+              <b>Esto se ajusta solo.</b> Corrige un error de medición: lo que el sistema <i>dice</i>.
+              Los pesos de urgencia, que cambian lo que el sistema <i>hace</i>, viven en Parámetros
+              y solo se mueven con aprobación humana explícita.
+            </p>
+          </div>
+        </section>
+
+        <!-- ---- VISTA: MÉTRICAS ---- -->
+        <section class="vista" id="vMetricas">
+          <div class="seccion"><span class="micro">Cobertura y hallazgos</span><div id="metSec1"></div></div>
+          <div class="seccion"><span class="micro">Calidad de lectura</span><div id="metSec2"></div></div>
+          <div class="seccion"><span class="micro">Operación</span><div id="metSec3"></div></div>
+          <div class="seccion">
+            <span class="micro">Capas de datos</span>
+            <p class="nota">
+              <b>Eventos</b> — inmutables, solo crecen. Base de la trazabilidad.<br>
+              <b>Estado actual</b> — urgencia, feromona y confianza vigentes. Mutable, se sobrescribe.<br>
+              <b>Hacia WMS/SAP</b> — solo conclusiones: ajustes confirmados e índice por ubicación.<br>
+              El estado se reconstruye reproduciendo los eventos; lo inverso no. Ese es el principio de auditoría.
+            </p>
+          </div>
+        </section>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- ================= REGISTRO (dock inferior) ================= -->
+  <div class="dock" id="dock">
+    <div class="dock-cab">
+      <h2>Registro de eventos</h2>
+      <span class="cnt" id="logCuenta">0</span>
+      <span class="capas">append-only · nunca se edita ni se borra una fila</span>
+      <span class="separador" style="flex:1"></span>
+      <button class="btn btn-suelto" id="btnCsv">Exportar CSV</button>
+      <button class="btn btn-suelto" id="btnJson">Exportar JSON</button>
+    </div>
+    <div class="log" id="log" role="log" aria-live="off"></div>
+  </div>
+
+  <!-- ================= CONTROLES ================= -->
+  <footer class="controles">
+    <div class="grupo">
+      <button class="btn" id="btnPlay">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M3 1.5v11l9-5.5z"/></svg>
+        <span id="btnPlayTxt">Iniciar</span>
+      </button>
+      <button class="btn" id="btnPaso" title="Avanzar un paso de decisión">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1.5v11l8-5.5z"/><rect x="10.6" y="1.5" width="1.8" height="11"/></svg>
+        Paso
+      </button>
+      <button class="btn" id="btnReiniciar" title="Reiniciar la corrida">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 7a5 5 0 1 1-1.6-3.6"/><path d="M12.4 1v3.2H9.2"/></svg>
+        Reiniciar
+      </button>
+    </div>
+
+    <div class="grupo vel" id="grupoVel" role="group" aria-label="Velocidad de simulación"></div>
+
+    <span class="reloj"><span class="rotulo-largo">día </span><b id="relojDia">0</b> · <b id="relojHora">00:00</b></span>
+
+    <span class="separador"></span>
+
+    <div class="grupo">
+      <button class="btn" data-vista="vDecision"    aria-pressed="false">Decisión</button>
+      <button class="btn" data-vista="vParametros"  aria-pressed="false">Parámetros</button>
+      <button class="btn" data-vista="vCalibracion" aria-pressed="false">Calibración</button>
+      <button class="btn" data-vista="vMetricas"    aria-pressed="false">Métricas</button>
+    </div>
+
+    <button class="btn btn-suelto" id="btnDock" aria-pressed="false">Registro</button>
+    <button class="btn btn-suelto" id="btnComparar">Comparar<span class="rotulo-largo"> estrategias</span></button>
+    <button class="btn btn-suelto btn-clave" id="btnDemo">
+      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M7 3.6v3.6l2.4 1.4"/></svg>
+      <span id="btnDemoTxt">Demo guiada</span>
+    </button>
+  </footer>
+</div>
+
+<!-- ================= MODAL COMPARADOR ================= -->
+<div class="velo" id="velo" role="dialog" aria-modal="true" aria-labelledby="cmpTitulo">
+  <div class="modal">
+    <div class="modal-cab">
+      <div>
+        <h2 id="cmpTitulo">Comparador de estrategias</h2>
+        <p>Misma bodega, misma semilla, mismos errores inyectados. Barrido de ruta fija —lo que hacen las soluciones comerciales— contra FEROMAP.</p>
+      </div>
+      <button class="cerrar" id="btnCerrarCmp" aria-label="Cerrar comparador">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6"/></svg>
+      </button>
+    </div>
+    <div class="modal-cuerpo" id="cmpCuerpo"></div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ============================================================================
+ * FEROMAP — Simulador de auditoría estigmérgica de inventario
+ *
+ * Separación deliberada:
+ *   §1 CONFIG            parámetros en un solo objeto, ajustables en vivo
+ *   §2 ALEATORIEDAD      generador con semilla: la corrida es reproducible
+ *   §3 GEOMETRÍA         bodega, grafo de pasillos, vecindario
+ *   §4 GENERACIÓN        pallets, WMS vs físico, errores en clúster
+ *   §5 MOTOR             funciones puras: urgencia, feromona, utilidad, confianza
+ *   §6 SIMULACIÓN        agentes, batería, triaje, calibración, eventos
+ *   §7 RENDER            canvas 2.5D — no toca el motor
+ *   §8 INTERFAZ          paneles, comparador, demo guiada
+ *
+ * El motor (§5) no conoce el render. Por eso el comparador puede correr miles
+ * de pasos sin dibujar nada.
+ * ========================================================================== */
+
+/* ============================ §1 CONFIG ================================== */
+const CONFIG = {
+  bodega:{ pasillos:8, posiciones:20, niveles:3 },
+
+  // U(c,t) = w1·T + w2·R + w3·E + S    (w1+w2+w3 = 1)
+  pesos:{ w1:0.45, w2:0.35, w3:0.20 },
+
+  // T(c,t) = min(1, Δt / T_objetivo(claseABC)) — garantiza cobertura:
+  // sin este término una celda tranquila no se auditaría jamás.
+  objetivoDias:{ A:7, B:30, C:90 },
+
+  // R(c,t) = min(1, movimientos_ventana / movimientos_max_referencia)
+  rotacion:{ ventanaDias:30, maxReferencia:14 },
+
+
+  // E(c,t) = clamp(1 - dias_a_vencer / horizonte, 0, 1) — aporta ~0 casi siempre
+  // y se dispara al acercarse el vencimiento (FEFO).
+  fefo:{ horizonteDias:90 },
+
+  // S: feromona de sospecha. S0 depósito, ρ caída por salto, k radio duro,
+  // λ evaporación por hora, S_max cota superior contra cascada.
+  feromona:{ S0:0.6, rho:0.5, k:2, lambda:0.9, Smax:1.0 },
+
+  // Utilidad(c) = U(c,t) / (1 + dist_ruta/D_ref)^β    (ver §5)
+  utilidad:{ beta:2 },
+
+  navegacion:{ costoNivel:0.2, costoCruce:3 },
+
+  agente:{
+    minPorUnidad:0.06,   // ~3,6 s por posicion de rack, con frenada y alineado
+    minAuditoria:2.5,    // aproximacion, estabilizacion, barrido RFID y captura
+    minReintento:0.9,
+    autonomiaMin:20,     // "¿y la batería?" — 20 min de vuelo
+    recargaMin:14
+  },
+
+  confianza:{
+    C0_ambas:0.95, C0_una:0.75, C0_contradiccion:0.20, C0_operario:1.00,
+    umbralTriaje:0.70,        // por debajo de esto, el agente reintenta
+    umbralBaja:0.55,          // celda "bajo umbral de confianza"
+    muBase:0.020,             // decaimiento diario base
+    muRotacion:0.130          // μ(c) crece con la rotación de la celda
+  },
+
+  lectura:{
+    esperaNoVerificableMin:360,   // 6 h antes de reintentar una celda tapada
+    pRfidIlegibleLiquido:0.34, // lácteos líquidos y culinarios: desafinamiento por líquido
+    pRfidIlegibleOtros:0.03,
+    pOclusion:0.038,           // pallet tapado -> no_verificable, NUNCA "faltante"
+    pContradiccion:0.045,
+    pExitoReintento:0.62,
+    visionPorNivel:[0.93,0.87,0.75] // el nivel 3 tiene peor ángulo
+  },
+
+  errores:{
+    proporcionInicial:0.035, semillas:7, pPropagacion:0.55, radioMax:3,
+    pTurnoMalo:0.55,       // sesgo por turno
+    zonaMala:[5,6,7],      // pasillos F,G,H: peor señalización
+    pMovimientoErra:0.05
+  },
+
+  movimientos:{ minutosEntre:11 },  // ritmo de entradas/salidas de producto
+
+  sim:{ velocidades:[1,4,16,64,256], velocidadInicial:4, minPorSegundo:1 },
+
+  semilla: 20260904
+};
+
+const CATEGORIAS = ["lacteos_liquidos","cafe_soluble","chocolates","culinarios","nutricion_infantil"];
+const CAT_LIQUIDA = new Set(["lacteos_liquidos","culinarios"]);
+const SKU_PREFIJO = { lacteos_liquidos:"LAC", cafe_soluble:"CAF", chocolates:"CHO", culinarios:"CUL", nutricion_infantil:"NUT" };
+const TIPOS_DISCREPANCIA = ["sku_distinto","cantidad_distinta","lote_distinto","ubicacion_vacia","stock_no_registrado"];
+/* La clasificación ABC *es* la rotación comercial: una referencia A se toca
+   muchas veces más que una C. Con esta ponderación, el término R deja de ser
+   decorativo y pasa a predecir de verdad dónde va a aparecer el error, que es
+   justo lo que afirma la propuesta: más manipulación, más ocasión de fallo. */
+const PESO_ROTACION = {A:1.0, B:0.42, C:0.14};
+const MIN_DIA = 1440;
+const LETRAS = "ABCDEFGH";
+
+/* ========================= §2 ALEATORIEDAD =============================== */
+/* mulberry32: rápido, determinista y suficiente. Toda la generación pasa por
+   aquí, así el comparador corre las dos estrategias sobre la MISMA bodega. */
+function crearRng(semilla){
+  let a = semilla >>> 0;
+  const f = function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  f.entre = (lo,hi) => lo + f()*(hi-lo);
+  f.entero = (lo,hi) => Math.floor(lo + f()*(hi-lo+1));
+  f.elige = arr => arr[Math.floor(f()*arr.length)];
+  f.prob = p => f() < p;
+  return f;
+}
+
+/* ========================== §3 GEOMETRÍA ================================= */
+/* Los racks van en pares que comparten corredor de circulación: el agente
+   circula por el pasillo central y alcanza celdas a ambos lados. Nunca
+   atraviesa una estantería — eso es lo que hace que la distancia de ruta
+   difiera tanto de la distancia en línea recta. */
+const G = (()=>{
+  const {pasillos,posiciones,niveles} = CONFIG.bodega;
+  const nCorredores = pasillos/2;
+  const N_POS = posiciones;
+  const idNodo = (c,q) => c*N_POS + q;                 // 0..79 nodos de corredor
+  const idFrente = c => nCorredores*N_POS + c;          // 80..83
+  const idFondo  = c => nCorredores*N_POS + nCorredores + c; // 84..87
+  const totalNodos = nCorredores*N_POS + nCorredores*2;
+
+  // Lista de adyacencia con costos. Aristas SOLO donde el agente puede circular.
+  const ady = Array.from({length:totalNodos},()=>[]);
+  const une = (a,b,w)=>{ ady[a].push([b,w]); ady[b].push([a,w]); };
+  for(let c=0;c<nCorredores;c++){
+    for(let q=0;q<N_POS-1;q++) une(idNodo(c,q), idNodo(c,q+1), 1);
+    une(idFrente(c), idNodo(c,0), 1);
+    une(idFondo(c),  idNodo(c,N_POS-1), 1);
+  }
+  // Dos pasillos transversales (frente y fondo) conectan los corredores.
+  for(let c=0;c<nCorredores-1;c++){
+    une(idFrente(c), idFrente(c+1), CONFIG.navegacion.costoCruce);
+    une(idFondo(c),  idFondo(c+1),  CONFIG.navegacion.costoCruce);
+  }
+
+  // Coordenadas lógicas de cada nodo, para la heurística Manhattan de A*.
+  const coord = new Array(totalNodos);
+  for(let c=0;c<nCorredores;c++){
+    for(let q=0;q<N_POS;q++) coord[idNodo(c,q)] = {x:c*CONFIG.navegacion.costoCruce, y:q};
+    coord[idFrente(c)] = {x:c*CONFIG.navegacion.costoCruce, y:-1};
+    coord[idFondo(c)]  = {x:c*CONFIG.navegacion.costoCruce, y:N_POS};
+  }
+
+  const ESTACION = idFrente(0);
+  return {nCorredores,N_POS,niveles,pasillos,idNodo,idFrente,idFondo,totalNodos,ady,coord,ESTACION};
+})();
+
+/* A* sobre el grafo de pasillos. Heurística Manhattan sobre el layout: nunca
+   sobreestima porque moverse entre corredores cuesta al menos costoCruce. */
+function rutaAEstrella(origen, destino){
+  if(origen === destino) return [origen];
+  const n = G.totalNodos;
+  const g = new Float64Array(n).fill(Infinity);
+  const previo = new Int32Array(n).fill(-1);
+  const cerrado = new Uint8Array(n);
+  const h = i => Math.abs(G.coord[i].x-G.coord[destino].x) + Math.abs(G.coord[i].y-G.coord[destino].y);
+  g[origen] = 0;
+  const abierta = [[h(origen), origen]];
+  while(abierta.length){
+    let mejor = 0;
+    for(let i=1;i<abierta.length;i++) if(abierta[i][0] < abierta[mejor][0]) mejor = i;
+    const [,u] = abierta.splice(mejor,1)[0];
+    if(cerrado[u]) continue;
+    cerrado[u] = 1;
+    if(u === destino) break;
+    for(const [v,w] of G.ady[u]){
+      const alt = g[u] + w;
+      if(alt < g[v]){ g[v] = alt; previo[v] = u; abierta.push([alt + h(v), v]); }
+    }
+  }
+  if(!isFinite(g[destino])) return [origen];
+  const ruta = [];
+  for(let u=destino; u!==-1; u=previo[u]) ruta.push(u);
+  return ruta.reverse();
+}
+
+/* Distancias desde un nodo a TODOS los demás (Dijkstra sobre el mismo grafo y
+   los mismos costos que A*). Lo usamos para evaluar la utilidad de las 480
+   celdas de una sola pasada, en vez de lanzar 480 búsquedas A* idénticas.
+   La métrica es exactamente la misma: distancia real navegable. */
+function distanciasDesde(origen){
+  const n = G.totalNodos;
+  const d = new Float64Array(n).fill(Infinity);
+  const visto = new Uint8Array(n);
+  d[origen] = 0;
+  for(let it=0; it<n; it++){
+    let u=-1, mejor=Infinity;
+    for(let i=0;i<n;i++) if(!visto[i] && d[i]<mejor){ mejor=d[i]; u=i; }
+    if(u===-1) break;
+    visto[u]=1;
+    for(const [v,w] of G.ady[u]) if(d[u]+w < d[v]) d[v] = d[u]+w;
+  }
+  return d;
+}
+
+/* dist_vecindario: saltos de posición y de nivel dentro del mismo rack, más
+   las celdas enfrentadas al otro lado del corredor (un salto extra).
+   NO es la distancia de navegación: son dos métricas distintas a propósito. */
+function distanciaVecindario(a,b){
+  if(a.pasillo === b.pasillo) return Math.abs(a.pos-b.pos) + Math.abs(a.nivel-b.nivel);
+  if((a.pasillo>>1) === (b.pasillo>>1)) return Math.abs(a.pos-b.pos) + Math.abs(a.nivel-b.nivel) + 1;
+  return Infinity;
+}
+</script>
+<script>
+/* ========================== §4 GENERACIÓN ================================ */
+/* Realismo suficiente para que la demo sea honesta. Lo crítico: los errores
+   NO son uniformes. Se siembran en clústeres, porque así ocurren en la
+   realidad (un operario, un turno, una zona mal señalizada) y porque esa es
+   justamente la premisa que justifica la feromona de sospecha. */
+
+function generarBodega(semilla){
+  const rng = crearRng(semilla);
+  const {pasillos,posiciones,niveles} = CONFIG.bodega;
+  const celdas = [];
+
+  for(let p=0;p<pasillos;p++){
+    for(let q=0;q<posiciones;q++){
+      // La clase A se concentra cerca del pasillo transversal de frente:
+      // es la mercancía que más se toca, y se guarda donde queda a mano.
+      const cercania = 1 - q/posiciones;
+      const rc = rng();
+      const clase = rc < 0.10 + 0.28*cercania ? "A" : (rc < 0.45 + 0.20*cercania ? "B" : "C");
+      for(let n=0;n<niveles;n++){
+        const categoria = rng.elige(CATEGORIAS);
+        const liquida = CAT_LIQUIDA.has(categoria);
+        const unidades = rng.entero(24, 160);
+        const caducaEn = rng.prob(0.07) ? rng.entero(4, 88) : rng.entero(110, 520);
+        const celda = {
+          idx: celdas.length,
+          pasillo:p, pos:q, nivel:n,
+          id: LETRAS[p] + "-" + String(q+1).padStart(2,"0") + "-" + (n+1),
+          nodo: G.idNodo(p>>1, q),
+          claseABC: clase,
+          fisico: {
+            sku: SKU_PREFIJO[categoria] + "-" + String(rng.entero(1000,9999)),
+            categoria, lote: "L" + rng.entero(23,26) + String(rng.entero(100,999)),
+            unidades, vacia:false
+          },
+          wms: null,
+          valorUnitario: +rng.entre(1.4, 46).toFixed(2),
+          caducidadDia: caducaEn,
+          // RFID: los líquidos desafinan la señal. En la propuesta real se
+          // resuelve con tags near-field; aquí basta con que el caso exista.
+          rfidLegible: !rng.prob(liquida ? CONFIG.lectura.pRfidIlegibleLiquido : CONFIG.lectura.pRfidIlegibleOtros),
+          // --- estado mutable ---
+          S: 0,
+          ultimaVerif: null,     // minutos simulados; null = nunca verificada
+          C0: 0, C: 0,
+          movimientos: [],
+          discrepancia: null,    // verdad del mundo; el sistema no la conoce
+          detectada: false,
+          noVerificable: false,
+          contradiccion: false,
+          reservadaPor: null,
+          esperaHasta: 0,
+          visitas: 0
+        };
+        celda.wms = {...celda.fisico};
+        celdas.push(celda);
+      }
+    }
+  }
+
+  // Historial de movimientos previo, para que R tenga estructura desde t=0.
+  for(const c of celdas){
+    const cuantos = Math.round(rng.entre(0, CONFIG.rotacion.maxReferencia) * PESO_ROTACION[c.claseABC]);
+    for(let i=0;i<cuantos;i++) c.movimientos.push(-rng.entre(0, CONFIG.rotacion.ventanaDias*MIN_DIA));
+  }
+
+  const indice = new Map(celdas.map(c=>[c.id,c]));
+  /* Dos flujos aleatorios independientes y a propósito:
+       rng      — ruido de lectura (RFID, visión, oclusión, triaje). Lo consume
+                  el agente, así que su avance depende de las decisiones.
+       rngMundo — lo que le pasa al inventario: movimientos y errores nuevos.
+                  Avanza solo con el tiempo simulado, a cadencia fija.
+     Sin esta separación el comparador no sería válido: cada estrategia
+     consumiría el flujo a distinto ritmo y acabaría viendo errores distintos. */
+  const bodega = {celdas, indice, rng, rngMundo: crearRng((semilla ^ 0xA17E5) >>> 0), semilla,
+                  contadores:{aparecidas:0, corregidas:0, corregidasDetectadas:0}};
+  sembrarErroresEnClusteres(bodega, bodega.rngMundo);
+  return bodega;
+}
+
+/* Semillas de error + propagación con probabilidad decreciente al vecindario.
+   Sesgo por zona (pasillos F–H peor señalizados) para que la calibración tenga
+   un patrón real que descubrir. */
+function sembrarErroresEnClusteres(bodega, rng){
+  const objetivo = Math.round(bodega.celdas.length * CONFIG.errores.proporcionInicial);
+  const tocadas = new Set();
+  let puestos = 0, intentos = 0;
+
+  while(puestos < objetivo && intentos++ < 400){
+    const zonaMala = rng.prob(0.6);
+    const cand = bodega.celdas.filter(c =>
+      zonaMala ? CONFIG.errores.zonaMala.includes(c.pasillo) : true);
+    const raiz = rng.elige(cand);
+    const cola = [[raiz,0]];
+    while(cola.length && puestos < objetivo){
+      const [c,d] = cola.shift();
+      if(tocadas.has(c.idx)) continue;
+      tocadas.add(c.idx);
+      if(d === 0 || rng.prob(Math.pow(CONFIG.errores.pPropagacion, d))){
+        aplicarDiscrepancia(c, rng, "siembra", bodega.contadores);
+        puestos++;
+        if(d < CONFIG.errores.radioMax){
+          for(const v of vecindario(bodega, c, 1)) if(!tocadas.has(v.idx)) cola.push([v,d+1]);
+        }
+      }
+    }
+  }
+}
+
+function aplicarDiscrepancia(celda, rng, origen, contadores){
+  if(celda.discrepancia) return false;
+  const tipo = rng.elige(TIPOS_DISCREPANCIA);
+  celda.discrepancia = { tipo, origen, feromonaEmitida:false, detectadaEn:null };
+  if(contadores) contadores.aparecidas++;
+  // La verdad física se separa del registro del WMS. El agente descubre la
+  // diferencia al auditar; el simulador la conoce porque él la generó.
+  switch(tipo){
+    case "sku_distinto":
+      celda.fisico.sku = SKU_PREFIJO[rng.elige(CATEGORIAS)] + "-" + rng.entero(1000,9999); break;
+    case "cantidad_distinta":
+      celda.fisico.unidades = Math.max(1, Math.round(celda.wms.unidades * rng.entre(0.35,0.8))); break;
+    case "lote_distinto":
+      celda.fisico.lote = "L" + rng.entero(23,26) + rng.entero(100,999); break;
+    case "ubicacion_vacia":
+      celda.fisico.vacia = true; celda.fisico.unidades = 0; break;
+    case "stock_no_registrado":
+      celda.wms.unidades = 0; celda.wms.vacia = true; break;
+  }
+  return true;
+}
+
+/* Celdas dentro de radio k en la métrica de vecindario. */
+function vecindario(bodega, centro, k){
+  const out = [];
+  const corr = centro.pasillo >> 1;
+  for(const p of [corr*2, corr*2+1]){
+    for(let q=Math.max(0,centro.pos-k); q<=Math.min(CONFIG.bodega.posiciones-1,centro.pos+k); q++){
+      for(let n=0;n<CONFIG.bodega.niveles;n++){
+        const idx = (p*CONFIG.bodega.posiciones + q)*CONFIG.bodega.niveles + n;
+        const c = bodega.celdas[idx];
+        if(c === centro) continue;
+        if(distanciaVecindario(centro,c) <= k) out.push(c);
+      }
+    }
+  }
+  return out;
+}
+
+/* ============================ §5 MOTOR =================================== */
+/* Funciones puras. No conocen el canvas, el DOM ni el reloj real. */
+
+const clamp = (v,a,b) => v<a?a:(v>b?b:v);
+
+/* --- T: antigüedad de la verificación -----------------------------------
+   T(c,t) = min(1, Δt / T_objetivo(claseABC))
+   Sin este término una celda tranquila no se auditaría nunca. Es lo que
+   garantiza cobertura frente a una política puramente reactiva. */
+function terminoAntiguedad(celda, t){
+  if(celda.ultimaVerif === null) return 1;
+  const dias = (t - celda.ultimaVerif) / MIN_DIA;
+  return clamp(dias / CONFIG.objetivoDias[celda.claseABC], 0, 1);
+}
+
+/* --- R: rotación ---------------------------------------------------------
+   R(c,t) = min(1, movimientos_ventana / movimientos_max_referencia)
+   Más manipulación es más oportunidad de error humano. */
+function terminoRotacion(celda, t){
+  const desde = t - CONFIG.rotacion.ventanaDias * MIN_DIA;
+  let n = 0;
+  for(let i=0;i<celda.movimientos.length;i++) if(celda.movimientos[i] >= desde) n++;
+  return clamp(n / CONFIG.rotacion.maxReferencia, 0, 1);
+}
+
+/* --- E: caducidad (FEFO) -------------------------------------------------
+   E(c,t) = clamp(1 - dias_a_vencer / horizonte, 0, 1)
+   Aporta ~0 la mayor parte del tiempo y se dispara al acercarse el vencimiento. */
+function terminoCaducidad(celda, t){
+  const diasAVencer = celda.caducidadDia - t/MIN_DIA;
+  return clamp(1 - diasAVencer / CONFIG.fefo.horizonteDias, 0, 1);
+}
+
+/* --- m: información caducada desde la última verificación concluyente -----
+        m(c,t) = 1 - e^(-μ(c)·Δt)
+
+   T, R y E describen el RIESGO de que el registro esté mal. Ese riesgo solo
+   importa en la medida en que el dato que ya tenemos haya dejado de servir.
+   m es la fracción de lo que aprendimos en la última verificación que se ha
+   evaporado, con el MISMO μ(c) que gobierna el índice de confianza. Y μ es
+   proporcional a la rotación, así que una celda muy movida vuelve a merecer
+   atención en horas y una estática tarda semanas: es el matiz del §4.5 del
+   documento gobernando también a dónde va el agente.
+
+   Ojo con la tentación de escribir m = 1 - C(c,t), que parece más elegante.
+   Lo probé y es un fallo grave: una celda con RFID ilegible por líquido nunca
+   alcanza confianza alta, así que su 1-C se queda arriba para siempre y a
+   distancia cero gana una y otra vez. Medido: 808 visitas a una sola celda en
+   doce días. Lo que importa no es cuánto ignoramos, sino cuánto puede
+   RECUPERAR una auditoría — y sobre una celda recién mirada, nada, por mala
+   que fuera esa lectura.
+
+   Es una desviación deliberada de la fórmula literal del documento. Sin este
+   factor, w2·R + w3·E deja un suelo de urgencia permanente que a distancia
+   cero gana siempre: 2.704 visitas a una sola celda en doce días, y celdas
+   pintadas de naranja recién auditadas.
+
+   S se queda FUERA del factor a propósito: la feromona no es riesgo estimado,
+   es evidencia de que algo ha cambiado desde la verificación. Si el vecino
+   acaba de dar un error, esta celda merece otra mirada aunque se acabe de
+   auditar. */
+function tasaOlvido(R){
+  return CONFIG.confianza.muBase + CONFIG.confianza.muRotacion * R;   // μ(c), por día
+}
+function factorCaducidad(celda, t, R){
+  if(celda.ultimaVerif === null) return 1;             // nunca verificada
+  const dias = (t - celda.ultimaVerif) / MIN_DIA;
+  return clamp(1 - Math.exp(-tasaOlvido(R) * dias), 0, 1);
+}
+
+/* --- U: urgencia ---------------------------------------------------------
+        U(c,t) = m(c,t)·[w1·T + w2·R + w3·E] + S     con w1+w2+w3 = 1        */
+function calcularUrgencia(celda, t, pesos){
+  const w = pesos || CONFIG.pesos;
+  const T = terminoAntiguedad(celda,t);
+  const R = terminoRotacion(celda,t);
+  const E = terminoCaducidad(celda,t);
+  const S = celda.S;
+  const m = factorCaducidad(celda, t, R);              // R ya calculado: no se repite el trabajo
+  return { T, R, E, S, m, U: m*(w.w1*T + w.w2*R + w.w3*E) + S };
+}
+
+/* --- Feromona de sospecha ------------------------------------------------
+   Premisa: los errores de inventario no ocurren aislados; se agrupan por causa
+   común. Al encontrar uno, conviene inspeccionar el vecindario.
+
+        S(c) := min(S_max, S(c) + S0 · ρ^dist_vecindario(c,d))
+
+   Tres restricciones OBLIGATORIAS contra la cascada, y las tres están aquí:
+     1. S acotada a S_max: nunca crece sin límite.
+     2. Radio k duro: fuera de él el aporte es exactamente cero (no "casi cero").
+     3. Emisión única: una discrepancia deposita feromona una sola vez.
+   Son la respuesta a la objeción más obvia: "¿y si eso se retroalimenta?". */
+function propagarFeromona(bodega, celdaOrigen, alTocar){
+  const disc = celdaOrigen.discrepancia;
+  if(disc && disc.feromonaEmitida) return [];              // (3) emisión única
+  if(disc) disc.feromonaEmitida = true;
+
+  const {S0, rho, k, Smax} = CONFIG.feromona;
+  const tocadas = [];
+  const aplicar = (c, d) => {
+    if(d > k) return;                                       // (2) radio duro
+    const aporte = S0 * Math.pow(rho, d);
+    c.S = Math.min(Smax, c.S + aporte);                     // (1) cota superior
+    tocadas.push({celda:c, dist:d, aporte});
+    if(alTocar) alTocar(c, d, aporte);
+  };
+  aplicar(celdaOrigen, 0);
+  for(const v of vecindario(bodega, celdaOrigen, k)) aplicar(v, distanciaVecindario(celdaOrigen, v));
+  return tocadas;
+}
+
+/* Evaporación global:  S(c) := S(c) · λ^(horas transcurridas) */
+function evaporarFeromona(bodega, horas){
+  const f = Math.pow(CONFIG.feromona.lambda, horas);
+  for(const c of bodega.celdas){
+    if(c.S > 0){ c.S *= f; if(c.S < 0.002) c.S = 0; }
+  }
+}
+
+/* --- Selección del objetivo ---------------------------------------------
+        Utilidad(c) = U(c,t) / (1 + dist_ruta(agente,c))^β
+
+   Esta forma —rastro dividido por distancia elevada a un exponente— es
+   deliberadamente la regla de transición del Ant Colony Optimization clásico
+   (Dorigo, 1996): τ^α / η^β. Aquí τ es la urgencia (que incluye la feromona)
+   y η es la distancia real de ruta.
+
+   Una precisión sobre la escala: dist_ruta se normaliza por D_ref, la distancia
+   media de ruta de esta bodega (~%s posiciones). Sin normalizar, (1+d)^2 llega
+   a 961 mientras U nunca pasa de 1,6, y el agente se queda clavado auditando su
+   propio rincón para siempre — medido: la mitad de las celdas recibía una sola
+   visita en cinco días simulados. Con la normalización, beta es un exponente
+   adimensional y expresa lo que debe expresar: cuánta urgencia extra justifica
+   cruzar una bodega entera.
+
+   No se elige la celda de mayor urgencia global: eso haría al agente cruzar la
+   bodega constantemente y gastar la batería en traslados en vez de en auditar.
+
+   dist_ruta es la distancia navegable sobre el grafo de pasillos, NO la
+   euclidiana: una celda al otro lado de una estantería está cerca en línea
+   recta y lejísimos en recorrido real. Cambiar de nivel dentro del mismo rack
+   cuesta una fracción pequeña de avanzar una posición (un dron sube casi
+   gratis), y por eso el agente audita los tres niveles antes de irse. */
+function seleccionarObjetivo(bodega, agente, t, pesos, filtro, distPre){
+  const dist = distPre || distanciasDesde(agente.nodo);
+  const beta = CONFIG.utilidad.beta;
+  const cn = CONFIG.navegacion.costoNivel;
+  let mejor = null, masUrgente = null;
+  const evaluadas = [];
+
+  for(const c of bodega.celdas){
+    const u = calcularUrgencia(c, t, pesos);
+    const d = dist[c.nodo] + cn * Math.abs(c.nivel - agente.nivel);
+    const utilidad = u.U / Math.pow(1 + d/G.D_REF, beta);
+    const ocupada = c.reservadaPor !== null && c.reservadaPor !== agente.id;
+    const pasa = !ocupada && (!filtro || filtro(c));
+    const reg = {celda:c, ...u, dist:d, utilidad, candidata:pasa,
+                 motivo: ocupada ? "reservada por otro agente" : null};
+    // Referencia del panel de decisión: la celda más urgente de TODA la bodega,
+    // sea o no candidata. Es lo que hace tangible el compromiso — y lo que
+    // permite decir con honestidad cuándo NO hay compromiso ninguno.
+    if(!masUrgente || u.U > masUrgente.U) masUrgente = reg;
+    if(!pasa) continue;
+    evaluadas.push(reg);
+    if(!mejor || utilidad > mejor.utilidad) mejor = reg;
+  }
+  if(!mejor) return null;
+
+  // Las 3 candidatas descartadas con mayor urgencia BRUTA: es lo que hace
+  // tangible que la función de utilidad no es "ir a la más urgente".
+  const descartadas = evaluadas
+    .filter(r => r.celda !== mejor.celda)
+    .sort((a,b) => b.U - a.U)
+    .slice(0,3);
+
+  return {...mejor, descartadas, masUrgente};
+}
+
+/* --- Índice de confianza -------------------------------------------------
+   C0 depende de la calidad de la evidencia, modulado por el score que reporta
+   el modelo de visión en esa lectura concreta. */
+function calcularC0(lectura, calibracion){
+  let base;
+  if(lectura.rfidOk && lectura.visionOk){
+    base = lectura.coinciden ? CONFIG.confianza.C0_ambas : CONFIG.confianza.C0_contradiccion;
+  } else if(lectura.rfidOk || lectura.visionOk){
+    base = CONFIG.confianza.C0_una;
+  } else {
+    base = 0.15;
+  }
+  // Modulación por el score del modelo de visión.
+  if(lectura.visionOk) base *= (0.72 + 0.28 * lectura.scoreVision);
+  // Corrección aprendida de la verificación humana (ver calibrarConfianza).
+  const factor = calibracion ? factorCalibracion(calibracion, base) : 1;
+  return clamp(base * factor, 0.02, 1);
+}
+
+/* C(c,t) = C0(c) · e^(-μ(c)·Δt),  con μ(c) proporcional a la rotación.
+   Un dato de hace tres días vale mucho en producto estático y poco en alta
+   rotación, porque el stock ya se movió. Es la misma magnitud que gobierna la
+   urgencia a través de su complemento (ver calcularUrgencia). */
+function confianzaActual(celda, t){
+  if(celda.ultimaVerif === null) return 0;
+  const dias = (t - celda.ultimaVerif) / MIN_DIA;
+  return celda.C0 * Math.exp(-tasaOlvido(terminoRotacion(celda, t)) * dias);
+}
+
+/* Agregación celda -> rack -> pasillo -> bodega, ponderada por VALOR de
+   inventario y no por número de celdas: así muchas celdas baratas bien
+   verificadas no disimulan una celda cara con datos dudosos.
+        C(grupo) = Σ(valor_c · C_c) / Σ(valor_c)                            */
+function agregarConfianza(celdas, t){
+  let num = 0, den = 0;
+  for(const c of celdas){
+    const valor = c.valorUnitario * Math.max(1, c.wms.unidades);
+    num += valor * confianzaActual(c, t);
+    den += valor;
+  }
+  return den > 0 ? num/den : 0;
+}
+
+/* --- Calibración del índice ---------------------------------------------
+   Cada excepción resuelta por el operario aporta una fila
+   {confianza_predicha, resultado_real}. Se agrupan en tramos de 0.1 y se
+   compara la confianza media predicha contra la tasa real de acierto.
+   Si en el tramo 0.85–0.95 el sistema acertó el 62%, está SOBRECONFIADO y se
+   corrige a la baja. Esto se ajusta SOLO: corrige un error de medición. */
+/* Un detalle que importa y es fácil de equivocar: el tramo con el que se
+   APRENDE el factor tiene que ser el mismo con el que se APLICA. El factor se
+   aplica sobre la confianza bruta (la que sale de la evidencia, antes de
+   corregir), así que los tramos se indexan por esa confianza bruta. Si se
+   indexaran por la confianza ya corregida, el lazo nunca cerraría: la
+   corrección movería las filas de tramo y el sistema perseguiría su propia
+   cola. Medido antes de arreglarlo: quedaba una brecha residual de 0.10
+   después de diez mil verificaciones del operario.
+
+   Para MOSTRAR la curva se usa la confianza corregida —que es la que el
+   sistema de verdad dice— frente al acierto observado. Bien calibrado, esos
+   puntos caen sobre la diagonal. */
+function calibrarConfianza(filas){
+  const tramos = Array.from({length:10}, (_,i)=>({
+    lo:i/10, hi:(i+1)/10, n:0, sumaBase:0, sumaPredicha:0, aciertos:0
+  }));
+  for(const f of filas){
+    const base = f.confianzaBase !== undefined ? f.confianzaBase : f.confianzaPredicha;
+    const i = Math.min(9, Math.max(0, Math.floor(base*10)));
+    tramos[i].n++;
+    tramos[i].sumaBase     += base;
+    tramos[i].sumaPredicha += f.confianzaPredicha;
+    if(f.resultadoReal === "correcto") tramos[i].aciertos++;
+  }
+  for(const tr of tramos){
+    tr.base     = tr.n ? tr.sumaBase/tr.n     : null;  // evidencia bruta del tramo
+    tr.predicha = tr.n ? tr.sumaPredicha/tr.n : null;  // lo que el sistema dijo
+    tr.real     = tr.n ? tr.aciertos/tr.n     : null;  // lo que ocurrió
+    // Contracción hacia 1 según el tamaño de muestra: con 3 observaciones no
+    // se reescribe el modelo. Con 30, sí.
+    const peso = tr.n / (tr.n + 8);
+    tr.factor = (tr.n >= 4 && tr.base > 0)
+      ? 1 + peso * (tr.real/tr.base - 1)
+      : 1;
+    tr.factor = clamp(tr.factor, 0.55, 1.25);
+  }
+  return {tramos, total: filas.length};
+}
+
+function factorCalibracion(calib, valorBase){
+  const i = Math.min(9, Math.max(0, Math.floor(valorBase*10)));
+  return calib.tramos[i].factor;
+}
+</script>
+<script>
+/* ========================== §6 SIMULACIÓN ================================ */
+/* El bucle desacopla el tiempo simulado del tiempo real: la velocidad cambia
+   cuántos minutos simulados pasan por segundo, nunca los resultados. */
+
+let EST = null;              // estado vivo de la corrida
+let seqEvento = 0;
+
+function crearAgente(id){
+  return {
+    id, nodo:G.ESTACION, nivel:0, nivelVis:0,
+    estado:"ocioso", ruta:[], tramo:0, avance:0, restoTramo:0,
+    objetivo:null, decision:null, pendiente:null,
+    bateria:CONFIG.agente.autonomiaMin, tRestante:0,
+    distancia:0, auditorias:0, ciclosBateria:0,
+    trazo:[]                 // últimos puntos recorridos, para la estela
+  };
+}
+
+/* Escenario reproducible. `calido` siembra un historial de verificaciones para
+   arrancar en régimen (lo usa el comparador: ambas estrategias parten del
+   mismo estado exacto). */
+function crearEscenario(semilla, calido){
+  const bodega = generarBodega(semilla);
+  if(calido){
+    const rng = crearRng(semilla ^ 0x5EED);
+    for(const c of bodega.celdas){
+      const objetivo = CONFIG.objetivoDias[c.claseABC]*MIN_DIA;
+      c.ultimaVerif = -rng.entre(0.05, 1.15) * objetivo;
+      c.C0 = rng.entre(0.62, 0.95);
+    }
+  }
+  return bodega;
+}
+
+function nuevaCorrida(semilla, nAgentes){
+  const bodega = crearEscenario(semilla, false);
+  seqEvento = 0;
+  EST = {
+    bodega, t:0, fase:"arranque",
+    agentes: Array.from({length:nAgentes},(_,i)=>crearAgente(i+1)),
+    eventos: [], filasCalibracion: [], calibracion: calibrarConfianza([]),
+    colaOperario: [], pulsos: [], marcasRuta: [],
+    corriendo:false, velocidad:CONFIG.sim.velocidadInicial,
+    ultimoMovimiento:0, ultimaEvaporacion:0,
+    propuesta:null, propuestaResuelta:false,
+    metricas:{ excepcionesEvitadas:0, excepcionesEscaladas:0, noVerificables:0,
+               contradicciones:0, ciclosBateria:0, distancia:0, auditorias:0,
+               ajustesAplicados:0, falsosNegativos:0 },
+    overlay:null
+  };
+  return EST;
+}
+
+/* Una discrepancia "existe" cuando el estado fisico y el registrado difieren
+   de verdad, no cuando queda la marca de que alguna vez difirieron. */
+const discrepanciasExistentes = b => b.celdas.filter(c=>hayDiscrepancia(c)).length;
+const discrepanciasDetectadas = b => b.celdas.filter(c=>hayDiscrepancia(c) && c.detectada).length;
+
+/* --- Barrido de arranque en frío ----------------------------------------
+   Sin historial, la urgencia y la confianza carecen de base. Se resuelve con
+   un barrido completo que siembra Δt y C0. Durante ese periodo el sistema es
+   deliberadamente conservador: verifica todo, no prioriza. */
+function seleccionarBarrido(bodega, agente, filtro, distPre){
+  const dist = distPre || distanciasDesde(agente.nodo);
+  const cn = CONFIG.navegacion.costoNivel;
+  let mejor = null;
+  for(const c of bodega.celdas){
+    if(c.reservadaPor !== null && c.reservadaPor !== agente.id) continue;
+    if(!filtro(c)) continue;
+    const d = dist[c.nodo] + cn*Math.abs(c.nivel - agente.nivel);
+    if(!mejor || d < mejor.dist) mejor = {celda:c, dist:d, U:1, T:1, R:0, E:0, S:0,
+      utilidad: 1/Math.pow(1+d/G.D_REF, CONFIG.utilidad.beta), descartadas:[]};
+  }
+  return mejor;
+}
+
+/* --- Ruta fija: lo que hacen las soluciones comerciales ------------------
+   Recorrido sistemático, pasillo por pasillo, en serpentina. Ignora la
+   urgencia por completo: audita en el orden en que las celdas aparecen. */
+function ordenBarridoFijo(bodega){
+  const orden = [];
+  for(let corr=0; corr<G.nCorredores; corr++){
+    for(let i=0;i<CONFIG.bodega.posiciones;i++){
+      const q = (corr%2===0) ? i : CONFIG.bodega.posiciones-1-i;
+      for(const p of [corr*2, corr*2+1]){
+        for(let n=0;n<CONFIG.bodega.niveles;n++){
+          orden.push(bodega.celdas[(p*CONFIG.bodega.posiciones+q)*CONFIG.bodega.niveles+n]);
+        }
+      }
+    }
+  }
+  return orden;
+}
+
+/* ------------------------- Lectura y auditoría --------------------------- */
+function realizarLectura(bodega, celda){
+  const rng = bodega.rng;
+  const ocluida = rng.prob(CONFIG.lectura.pOclusion);
+  let score = clamp(CONFIG.lectura.visionPorNivel[celda.nivel] + rng.entre(-0.20,0.09), 0, 1);
+  if(rng.prob(0.05)) score *= 0.5;                  // etiqueta ilegible
+  const forzada = !!celda._forzarContradiccion;   // gancho de la demo guiada
+  const rfidOk   = forzada || (celda.rfidLegible && rng.prob(0.96));
+  const visionOk = forzada || (!ocluida && score > 0.35);
+  const coinciden = (rfidOk && visionOk)
+    ? (forzada ? false : !rng.prob(CONFIG.lectura.pContradiccion))
+    : null;
+  if(forzada) celda._forzarContradiccion = false;
+  return {ocluida: forzada ? false : ocluida, scoreVision:+score.toFixed(3),
+          rfidOk, visionOk, coinciden, reintentado:false};
+}
+
+function hayDiscrepancia(celda){
+  const f = celda.fisico, w = celda.wms;
+  return !!celda.discrepancia && (
+    f.sku !== w.sku || f.lote !== w.lote || f.unidades !== w.unidades || !!f.vacia !== !!w.vacia
+  );
+}
+
+function resolverAuditoria(est, agente, celda, lectura){
+  const b = est.bodega, rng = b.rng, t = est.t;
+  const ev = {
+    id: ++seqEvento, timestampSimulado: t, agenteId: "AG-"+agente.id, celda: celda.id,
+    urgenciaAlMomento:0, desglose:{T:0,R:0,E:0,S:0}, utilidadCalculada:0, distanciaRuta:0,
+    lecturaRfid: lectura.rfidOk ? "ok" : (celda.rfidLegible ? "sin_respuesta" : "ilegible_liquido"),
+    lecturaVision: lectura.visionOk ? "ok" : (lectura.ocluida ? "ocluida" : "ilegible"),
+    coinciden: lectura.coinciden, confianzaModeloVision: lectura.scoreVision,
+    C0Asignada: 0, reintentoTriaje: lectura.reintentado,
+    resultado: "conforme", veredictoOperario: null
+  };
+  if(agente.decision){
+    ev.urgenciaAlMomento = +agente.decision.U.toFixed(4);
+    ev.desglose = { T:+agente.decision.T.toFixed(3), R:+agente.decision.R.toFixed(3),
+                    E:+agente.decision.E.toFixed(3), S:+agente.decision.S.toFixed(3) };
+    ev.utilidadCalculada = +agente.decision.utilidad.toFixed(6);
+    ev.distanciaRuta = +agente.decision.dist.toFixed(2);
+  }
+
+  const C0base = calcularC0(lectura, null);
+  const C0 = calcularC0(lectura, est.calibracion);
+  ev.C0Asignada = +C0.toFixed(3);
+
+  celda.visitas++;
+  celda.noVerificable = false;
+  celda.contradiccion = false;
+
+  if(lectura.ocluida){
+    // Oclusión: el pallet está tapado por otro. Se reporta como NO VERIFICABLE,
+    // nunca como faltante. La distinción importa operativamente.
+    /* Oclusión: el pallet está tapado por otro. No se verificó nada, así que NO
+       se tocan ultimaVerif ni C0 — resetear el reloj aquí sería afirmar que
+       sabemos lo que hay dentro. Se anota una espera: el bulto que estorba
+       tiene que moverse antes de que valga la pena volver. */
+    ev.resultado = "no_verificable";
+    celda.noVerificable = true;
+    celda.esperaHasta = t + CONFIG.lectura.esperaNoVerificableMin;
+    est.metricas.noVerificables++;
+  } else if(lectura.rfidOk && lectura.visionOk && lectura.coinciden === false){
+    // RFID y visión se contradicen: C0 = 0.20 y alerta de máxima prioridad.
+    // Contradicción: tampoco es una verificación. Pasa a manos del operario, y
+    // hasta que él la resuelva no tiene sentido que el agente vuelva.
+    ev.resultado = "no_verificable";
+    celda.contradiccion = true;
+    celda.C0 = C0;
+    celda.esperaHasta = t + CONFIG.lectura.esperaNoVerificableMin;
+    est.metricas.contradicciones++;
+    encolarOperario(est, celda, C0, C0base, "contradiccion_rfid_vision");
+  } else {
+    const existe = hayDiscrepancia(celda);
+    // La detección no es perfecta: depende de la calidad de la evidencia.
+    const calidad = (lectura.rfidOk && lectura.visionOk) ? 1 : 0.7;
+    const pDeteccion = Math.min(0.99, 0.70 + 0.29*calidad*lectura.scoreVision + 0.10);
+    if(existe && rng.prob(pDeteccion)){
+      ev.resultado = "discrepancia";
+      ev.veredictoOperario = "pendiente";
+      celda.detectada = true;
+      celda.discrepancia.detectadaEn = t;
+      celda.C0 = C0; celda.ultimaVerif = t;
+      // Se propaga ANTES de poner S:=0 en la celda verificada, para que el
+      // depósito quede en el vecindario y no en la celda recién inspeccionada.
+      const tocadas = propagarFeromona(b, celda, null);
+      celda.S = 0;
+      if(tocadas.length) est.pulsos.push({celda, tocadas, t0:performance.now(), origen:celda});
+      encolarOperario(est, celda, C0, C0base, "discrepancia");
+    } else {
+      if(existe) est.metricas.falsosNegativos++;
+      ev.resultado = "conforme";
+      celda.C0 = C0; celda.ultimaVerif = t; celda.S = 0;
+      // Un porcentaje de las conformes también se verifica presencialmente:
+      // así la curva de calibración recibe evidencia de ambos lados.
+      if(rng.prob(0.07)) encolarOperario(est, celda, C0, C0base, "muestreo");
+    }
+  }
+
+  est.eventos.push(ev);
+  est.metricas.auditorias++;
+  agente.auditorias++;
+  if(!est.silencioso && typeof alRegistrarEvento === "function") alRegistrarEvento(ev);
+  return ev;
+}
+
+function encolarOperario(est, celda, C0predicha, C0base, motivo){
+  est.metricas.excepcionesEscaladas++;
+  est.colaOperario.push({
+    celda, C0predicha, C0base, motivo,
+    resolverEn: est.t + est.bodega.rng.entre(40, 260)
+  });
+}
+
+/* La verificación presencial del operario cierra el lazo: produce la fila de
+   calibración y fija C0 = 1.00 (evidencia máxima). */
+function procesarOperario(est){
+  if(!est.colaOperario.length) return;
+  const rng = est.bodega.rng;
+  let cambio = false;
+  for(let i=est.colaOperario.length-1; i>=0; i--){
+    const ex = est.colaOperario[i];
+    if(ex.resolverEn > est.t) continue;
+    est.colaOperario.splice(i,1);
+
+    // Miscalibración deliberada del sistema: acierta menos de lo que promete
+    // en el tramo alto. Es lo que la curva debe hacer visible y corregir.
+    const aciertoReal = clamp(0.62*ex.C0base + 0.10, 0.03, 0.99);
+    const correcto = rng.prob(aciertoReal);
+    est.filasCalibracion.push({
+      timestamp: est.t, celda: ex.celda.id,
+      confianzaBase: +ex.C0base.toFixed(3),        // evidencia bruta: indexa el tramo
+      confianzaPredicha: +ex.C0predicha.toFixed(3),// lo que el sistema dijo
+      resultadoReal: correcto ? "correcto" : "incorrecto"
+    });
+
+    const existe = hayDiscrepancia(ex.celda);
+    let veredicto = "confirmado";
+    if(existe && !ex.celda.detectada){
+      // El operario encuentra lo que el agente no vio.
+      ex.celda.detectada = true;
+      if(ex.celda.discrepancia) ex.celda.discrepancia.detectadaEn = est.t;
+      const tocadas = propagarFeromona(est.bodega, ex.celda, null);
+      if(tocadas.length) est.pulsos.push({celda:ex.celda, tocadas, t0:performance.now(), origen:ex.celda});
+      veredicto = ex.celda.discrepancia && ex.celda.discrepancia.tipo === "stock_no_registrado" ? "error_wms" : "error_fisico";
+    } else if(existe){
+      veredicto = ex.celda.discrepancia.tipo === "stock_no_registrado" ? "error_wms" : "error_fisico";
+    }
+    // Verificación presencial del operario: C0 = 1.00
+    ex.celda.C0 = CONFIG.confianza.C0_operario;
+    ex.celda.ultimaVerif = est.t;
+    ex.celda.contradiccion = false;
+    ex.celda.noVerificable = false;
+    ex.celda.esperaHasta = 0;      // el operario sí la vio: se levanta la espera
+
+    /* Lo único que sale hacia WMS/SAP es la conclusión: el ajuste de
+       inventario confirmado. Cerrar el lazo importa —sin esto las
+       discrepancias se acumularían para siempre y el sistema nunca
+       demostraría que sirve para algo. El evento que lo registra queda en el
+       log; la discrepancia deja de existir porque de verdad se corrigió. */
+    if(existe){
+      est.bodega.contadores.corregidas++;
+      if(ex.celda.detectada) est.bodega.contadores.corregidasDetectadas++;
+      ex.celda.wms = {...ex.celda.fisico};
+      ex.celda.discrepancia = null;
+      ex.celda.detectada = false;
+      ex.celda.corregida = true;
+      ex.celda.corregidaEn = est.t;
+    }
+
+    const evPrev = [...est.eventos].reverse().find(e => e.celda === ex.celda.id && e.veredictoOperario === "pendiente");
+    if(evPrev) evPrev.veredictoOperario = veredicto;
+    cambio = true;
+  }
+  if(cambio) recalibrar(est);
+}
+
+/* Recalibración automática. Corrige un error de MEDICIÓN: lo que el sistema
+   dice sobre sí mismo. No toca a dónde va el agente. */
+function recalibrar(est){
+  const antes = est.calibracion;
+  est.calibracion = calibrarConfianza(est.filasCalibracion);
+  for(let i=0;i<10;i++){
+    const a = antes.tramos[i], d = est.calibracion.tramos[i];
+    if(d.n >= 4 && Math.abs(d.factor - a.factor) > 0.08){
+      est.metricas.ajustesAplicados++;
+      est.eventos.push({
+        id: ++seqEvento, timestampSimulado: est.t, agenteId: "CALIB", celda: "—",
+        urgenciaAlMomento:0, desglose:{T:0,R:0,E:0,S:0}, utilidadCalculada:0, distanciaRuta:0,
+        lecturaRfid:"—", lecturaVision:"—", coinciden:null, confianzaModeloVision:0,
+        C0Asignada:+d.factor.toFixed(3), reintentoTriaje:false,
+        resultado:"calibracion",
+        detalle:"tramo bruto "+d.lo.toFixed(1)+"–"+d.hi.toFixed(1)+" · evidencia "+d.base.toFixed(2)+
+                " · dijo "+d.predicha.toFixed(2)+" vs acertó "+d.real.toFixed(2)+
+                " · factor ×"+d.factor.toFixed(2)+" (n="+d.n+")",
+        veredictoOperario:null
+      });
+      if(!est.silencioso && typeof alRegistrarEvento === "function") alRegistrarEvento(est.eventos[est.eventos.length-1]);
+    }
+  }
+  proponerAjustePesos(est);
+}
+
+/* Los pesos NO se ajustan solos: cambian lo que el sistema HACE. El sistema
+   puede proponer, con evidencia, pero requiere aprobación humana explícita. */
+function proponerAjustePesos(est){
+  if(est.propuesta || est.propuestaResuelta) return;
+  if(est.filasCalibracion.length < 16) return;
+  const halladas = est.bodega.celdas.filter(c => c.discrepancia && c.detectada);
+  if(halladas.length < 6) return;
+  let sumaR = 0, sumaT = 0;
+  for(const c of halladas){ sumaR += terminoRotacion(c, est.t); sumaT += terminoAntiguedad(c, est.t); }
+  const mR = sumaR/halladas.length, mT = sumaT/halladas.length;
+  const base = CONFIG.pesos;
+  let prop;
+  if(mR > mT){
+    prop = {w1:+(base.w1-0.12).toFixed(2), w2:+(base.w2+0.12).toFixed(2), w3:base.w3};
+    est.propuesta = {
+      pesos: prop,
+      evidencia: "En "+halladas.length+" discrepancias halladas, la rotación media de la celda fue "+
+                 mR.toFixed(2)+" frente a una antigüedad media de "+mT.toFixed(2)+
+                 ". El error correlaciona más con la manipulación que con el tiempo sin verificar."
+    };
+  } else {
+    prop = {w1:+(base.w1+0.10).toFixed(2), w2:+(base.w2-0.10).toFixed(2), w3:base.w3};
+    est.propuesta = {
+      pesos: prop,
+      evidencia: "En "+halladas.length+" discrepancias halladas, la antigüedad media fue "+mT.toFixed(2)+
+                 " frente a una rotación media de "+mR.toFixed(2)+
+                 ". Las celdas olvidadas concentran más error que las muy movidas."
+    };
+  }
+  if(!est.silencioso && typeof alProponerPesos === "function") alProponerPesos(est.propuesta);
+}
+
+/* ------------------------ Movimientos de inventario ---------------------- */
+/* Entradas y salidas de producto durante la corrida. Alimentan el término de
+   rotación y hacen que la confianza envejezca a distinta velocidad por celda.
+   Un porcentaje de ellos deja el WMS mal actualizado: discrepancia nueva. */
+function moverInventario(est, permitirErrores){
+  const b = est.bodega, rng = b.rngMundo;
+  const turno = Math.floor((est.t % MIN_DIA)/480);      // 3 turnos de 8 h
+  const turnoMalo = turno === 2;                        // el turno de noche
+  const zonaMala = rng.prob(0.45);
+  const cand = b.celdas.filter(c => zonaMala ? CONFIG.errores.zonaMala.includes(c.pasillo) : true);
+  // Muestreo por rechazo ponderado por clase: el producto de alta rotación se
+  // mueve muchas más veces que el de baja. Consume un número variable de
+  // sorteos, pero todos del flujo del mundo, que solo depende del tiempo
+  // simulado: el comparador sigue viendo el mismo mundo en ambas estrategias.
+  let c = null;
+  for(let intento=0; intento<24 && !c; intento++){
+    const x = rng.elige(cand);
+    if(x && rng.prob(PESO_ROTACION[x.claseABC])) c = x;
+  }
+  if(!c) c = rng.elige(cand);
+  if(!c) return;
+  const delta = rng.entero(-18, 18) || 6;
+  registrarMovimiento(c, est.t);
+  if(c.discrepancia){
+    // La celda ya arrastra un error: el movimiento fisico ocurre pero el
+    // registro sigue su propia deriva. Sincronizar aqui borraria la
+    // discrepancia por la puerta de atras y falsearia la metrica.
+    c.fisico.unidades = Math.max(0, c.fisico.unidades + delta);
+    return;
+  }
+  c.fisico.unidades = Math.max(0, c.fisico.unidades + delta);
+  const pErr = CONFIG.errores.pMovimientoErra * (turnoMalo ? CONFIG.errores.pTurnoMalo+1 : 1);
+  const falla = rng.prob(pErr);      // se sortea siempre: mantiene el flujo alineado
+  if(permitirErrores && falla){
+    c.wms.unidades = c.fisico.unidades - delta;         // el WMS se queda atras
+    c.discrepancia = {tipo:"cantidad_distinta", origen:"movimiento_turno"+(turno+1),
+                      feromonaEmitida:false, detectadaEn:null};
+    b.contadores.aparecidas++;
+  } else {
+    c.wms.unidades = c.fisico.unidades;                 // WMS actualizado bien
+  }
+}
+
+/* El historial de movimientos se poda al añadir: la ventana móvil de R solo
+   mira 30 días atrás, así que guardar más es memoria y trabajo tirados en una
+   corrida larga. */
+function registrarMovimiento(celda, t){
+  const desde = t - CONFIG.rotacion.ventanaDias * MIN_DIA;
+  if(celda.movimientos.length > 4 && celda.movimientos[0] < desde)
+    celda.movimientos = celda.movimientos.filter(m => m >= desde);
+  celda.movimientos.push(t);
+}
+
+/* --------------------------- Paso de simulación -------------------------- */
+function pasoSimulacion(est, dtMin, opciones){
+  const o = opciones || {};
+  const b = est.bodega;
+  const tAnterior = est.t;
+  est.t += dtMin;
+
+  // Evaporación global: S(c) := S(c) · λ^(horas transcurridas)
+  const horas = (est.t - est.ultimaEvaporacion)/60;
+  if(horas >= 0.25){ evaporarFeromona(b, horas); est.ultimaEvaporacion = est.t; }
+
+  while(est.t - est.ultimoMovimiento >= CONFIG.movimientos.minutosEntre){
+    est.ultimoMovimiento += CONFIG.movimientos.minutosEntre;
+    moverInventario(est, o.erroresDinamicos !== false);
+  }
+  if(o.sinOperario !== true) procesarOperario(est);
+  if(est.pulsos.length > 12) est.pulsos.splice(0, est.pulsos.length - 12);
+
+  for(const ag of est.agentes) avanzarAgente(est, ag, dtMin, o);
+
+  // Fase: arranque en frío hasta sembrar toda la bodega.
+  if(est.fase === "arranque" && !b.celdas.some(c => c.ultimaVerif === null)) est.fase = "regimen";
+  return est.t - tAnterior;
+}
+
+function avanzarAgente(est, ag, dtMin, o){
+  const b = est.bodega;
+  let resto = dtMin;
+  let guardia = 0;
+  while(resto > 1e-9 && guardia++ < 200){
+    switch(ag.estado){
+
+      case "ocioso": {
+        const cand = elegirDestino(est, ag, o);
+        if(!cand){
+          if(ag.nodo !== G.ESTACION){ iniciarRegreso(est, ag); break; }
+          resto = 0; break;
+        }
+        if(cand === "recargar"){ iniciarRegreso(est, ag); break; }
+        ag.objetivo = cand.celda; ag.decision = cand;
+        cand.celda.reservadaPor = ag.id;
+        fijarRuta(ag, cand.celda.nodo, cand.celda.nivel);
+        ag.estado = "viajando";
+        break;
+      }
+
+      case "viajando":
+      case "regresando": {
+        const paso = resto / CONFIG.agente.minPorUnidad;   // unidades de distancia
+        const avanzado = Math.min(paso, ag.restoTotal);
+        ag.restoTotal -= avanzado;
+        ag.distancia += avanzado;
+        est.metricas.distancia += avanzado;
+        ag.bateria -= avanzado * CONFIG.agente.minPorUnidad;
+        const usado = avanzado * CONFIG.agente.minPorUnidad;
+        resto -= usado;
+        consumirRuta(ag, avanzado);
+        if(ag.restoTotal <= 1e-9){
+          if(ag.estado === "regresando"){
+            ag.estado = "cargando"; ag.tRestante = CONFIG.agente.recargaMin;
+            ag.ciclosBateria++; est.metricas.ciclosBateria++;
+          } else {
+            ag.estado = "auditando"; ag.tRestante = CONFIG.agente.minAuditoria;
+            ag.nivel = ag.objetivo.nivel; ag.nivelVis = ag.objetivo.nivel;
+          }
+        }
+        break;
+      }
+
+      case "auditando":
+      case "reintentando": {
+        const usado = Math.min(resto, ag.tRestante);
+        ag.tRestante -= usado; ag.bateria -= usado; resto -= usado;
+        if(ag.tRestante > 1e-9) break;
+        if(ag.estado === "auditando"){
+          const lectura = ag.pendiente || realizarLectura(b, ag.objetivo);
+          // TRIAJE ACTIVO: si la confianza de la lectura de visión cae bajo el
+          // umbral, el agente reintenta desde otro ángulo antes de escalar al
+          // operario. Solo si el reintento falla se genera la excepción.
+          if(!lectura.reintentado && !lectura.ocluida && lectura.visionOk &&
+             lectura.scoreVision < CONFIG.confianza.umbralTriaje){
+            ag.pendiente = lectura;
+            ag.estado = "reintentando"; ag.tRestante = CONFIG.agente.minReintento;
+            break;
+          }
+          finalizarAuditoria(est, ag, lectura);
+        } else {
+          const lectura = ag.pendiente;
+          lectura.reintentado = true;
+          if(b.rng.prob(CONFIG.lectura.pExitoReintento)){
+            lectura.scoreVision = +b.rng.entre(0.76, 0.96).toFixed(3);
+            lectura.visionOk = true;
+            est.metricas.excepcionesEvitadas++;   // excepción evitada por triaje
+          }
+          finalizarAuditoria(est, ag, lectura);
+        }
+        break;
+      }
+
+      case "cargando": {
+        const usado = Math.min(resto, ag.tRestante);
+        ag.tRestante -= usado; resto -= usado;
+        if(ag.tRestante <= 1e-9){ ag.bateria = CONFIG.agente.autonomiaMin; ag.estado = "ocioso"; }
+        break;
+      }
+      default: resto = 0;
+    }
+  }
+}
+
+function finalizarAuditoria(est, ag, lectura){
+  resolverAuditoria(est, ag, ag.objetivo, lectura);
+  ag.objetivo.reservadaPor = null;
+  ag.objetivo = null; ag.pendiente = null; ag.decision = null;
+  ag.estado = "ocioso";
+}
+
+/* Modelo de batería: antes de comprometerse con un objetivo, el agente
+   comprueba que le da para ir, auditar y volver a la estación. */
+function elegirDestino(est, ag, o){
+  const b = est.bodega;
+  const margen = 1.5;
+  const dist = distanciasDesde(ag.nodo);
+  const alcanzable = c => {
+    const d = dist[c.nodo] + CONFIG.navegacion.costoNivel*Math.abs(c.nivel - ag.nivel);
+    const vuelta = G.distEstacion[c.nodo];          // grafo no dirigido
+    return ag.bateria >= (d + vuelta)*CONFIG.agente.minPorUnidad
+                       + CONFIG.agente.minAuditoria + margen;
+  };
+  /* Ya no hace falta filtro de exclusión: el factor de madurez de §5 deja la
+     urgencia de una celda recién verificada en su feromona y nada más, así que
+     la propia función de utilidad la descarta sola. Un mecanismo en vez de
+     dos, y el mapa dice la verdad sobre lo que el agente va a hacer. */
+  /* Único filtro que queda, y tiene justificación física: una celda que se
+     encontró tapada o en contradicción está esperando a que se despeje el
+     bulto o a que pase el operario. Todo lo demás lo resuelve el factor de
+     caducidad de §5, sin filtros. */
+  const disponible = c => !c.esperaHasta || c.esperaHasta <= est.t;
+  const y = (f,g) => (!f || !g) ? (f||g||null) : (c => f(c) && g(c));
+  const elegir = filtro => (o.estrategia === "fija")
+    ? siguienteFija(est, ag, filtro)
+    : (est.fase === "arranque"
+        ? seleccionarBarrido(b, ag, y(c => c.ultimaVerif === null, filtro), dist)
+        : seleccionarObjetivo(b, ag, est.t, CONFIG.pesos, filtro, dist));
+
+  const cand = elegir(disponible) || elegir(null);
+  if(!cand) return null;
+  if(alcanzable(cand.celda)) return cand;
+  if(ag.bateria < CONFIG.agente.autonomiaMin - 1e-6) return "recargar";
+  // Batería llena y el mejor objetivo sigue fuera de alcance: en vez de
+  // encadenar recargas inútiles, toma el mejor que sí alcanza.
+  return elegir(y(disponible, alcanzable)) || elegir(alcanzable);
+}
+
+function siguienteFija(est, ag, filtro){
+  if(!est.ordenFijo){ est.ordenFijo = ordenBarridoFijo(est.bodega); est.punteroFijo = 0; }
+  while(est.punteroFijo < est.ordenFijo.length){
+    const c = est.ordenFijo[est.punteroFijo++];
+    if(c.reservadaPor !== null) continue;
+    if(filtro && !filtro(c)) continue;
+    const d = distanciasDesde(ag.nodo)[c.nodo] + CONFIG.navegacion.costoNivel*Math.abs(c.nivel-ag.nivel);
+    return {celda:c, dist:d, U:0, T:0, R:0, E:0, S:0, utilidad:0, descartadas:[]};
+  }
+  est.punteroFijo = 0;                 // el barrido vuelve a empezar
+  const libre = est.ordenFijo.find(c => c.reservadaPor === null && (!filtro || filtro(c)));
+  if(!libre) return null;
+  est.punteroFijo = est.ordenFijo.indexOf(libre);
+  return siguienteFija(est, ag, filtro);
+}
+
+function iniciarRegreso(est, ag){
+  fijarRuta(ag, G.ESTACION, 0);
+  ag.estado = "regresando";
+}
+
+/* La ruta es la que devuelve A*. El agente recorre nodo a nodo: nunca se
+   teletransporta. El cambio de nivel se cobra al final del trayecto. */
+function fijarRuta(ag, nodoDestino, nivelDestino){
+  ag.ruta = rutaAEstrella(ag.nodo, nodoDestino);
+  ag.tramo = 0; ag.avance = 0;
+  ag.costos = [];
+  let total = 0;
+  for(let i=0;i<ag.ruta.length-1;i++){
+    const w = (G.ady[ag.ruta[i]].find(e=>e[0]===ag.ruta[i+1])||[0,1])[1];
+    ag.costos.push(w); total += w;
+  }
+  ag.costoNivel = CONFIG.navegacion.costoNivel*Math.abs((nivelDestino??ag.nivel) - ag.nivel);
+  ag.nivelOrigen = ag.nivel; ag.nivelDestino = nivelDestino ?? ag.nivel;
+  ag.restoTotal = total + ag.costoNivel;
+  ag.totalRuta = ag.restoTotal;
+}
+
+function consumirRuta(ag, d){
+  let resto = d;
+  while(resto > 1e-9 && ag.tramo < ag.costos.length){
+    const falta = ag.costos[ag.tramo] - ag.avance;
+    if(resto >= falta){ resto -= falta; ag.tramo++; ag.avance = 0; ag.nodo = ag.ruta[ag.tramo]; }
+    else { ag.avance += resto; resto = 0; }
+  }
+  // El tramo final del recorrido es el cambio de nivel dentro del mismo rack:
+  // para un dron cuesta una fraccion pequena de avanzar una posicion.
+  if(ag.costoNivel > 1e-9){
+    const frac = clamp(1 - ag.restoTotal/ag.costoNivel, 0, 1);
+    ag.nivelVis = ag.nivelOrigen + (ag.nivelDestino - ag.nivelOrigen)*frac;
+    if(frac >= 1) ag.nivel = ag.nivelDestino;
+  } else {
+    ag.nivelVis = ag.nivel;
+  }
+}
+
+/* Distancias desde la estacion de carga: el grafo no cambia, se calcula una vez. */
+G.distEstacion = distanciasDesde(G.ESTACION);
+
+/* D_ref — escala caracteristica de la bodega: distancia media de ruta entre
+   dos ubicaciones cualesquiera. La necesita la funcion de utilidad (§5) para
+   que beta sea un exponente adimensional. Se calcula una vez sobre el grafo. */
+G.D_REF = (() => {
+  let suma = 0, n = 0;
+  const paso = Math.max(1, Math.floor(G.nCorredores*G.N_POS/16));
+  for(let origen=0; origen<G.nCorredores*G.N_POS; origen+=paso){
+    const d = distanciasDesde(origen);
+    for(let i=0;i<G.nCorredores*G.N_POS;i++){ suma += d[i]; n++; }
+  }
+  return suma/n;
+})();
+</script>
+<script>
+/* ============================ §7 RENDER ================================== */
+/* Vista de planta con los tres niveles como capas contiguas: se ve toda la
+   bodega de un golpe y se ve el contagio de feromona saltando entre niveles.
+   Nada de perspectiva libre: en proyección oculta celdas del fondo y arruina
+   la comparabilidad del mapa de calor, que es justo lo que hay que leer. */
+
+const cv = document.getElementById("mapa");
+const cx = cv.getContext("2d", {alpha:false});
+const escenaEl = document.getElementById("escena");
+
+const LANE = 0.85, GAP = 0.55, PGAP = 1.7, CROSS = 1.0;
+const ANCHO_PANEL = 8 + 4*LANE + 3*GAP;                 // en unidades de celda
+const ANCHO_TOTAL = 3*ANCHO_PANEL + 2*PGAP;
+const ALTO_TOTAL  = CONFIG.bodega.posiciones + 2*CROSS;
+
+const MOV_REDUCIDO = window.matchMedia("(prefers-reduced-motion: reduce)");
+const L = { w:12, h:12, ox:0, oy:0, dpr:1, margenDer:24, escalaU:1 };
+/* Suelo de la escala de color. Cuando el sistema está al día la urgencia
+   absoluta es diminuta —y eso es correcto, significa que no hay nada que
+   hacer—. Sin un suelo, la rampa amplificaría ese ruido y una bodega tranquila
+   se vería en llamas. Con él, tranquilo se ve tranquilo. */
+const PISO_ESCALA = 0.06;
+let margenDerObjetivo = 24;
+
+const PARADAS = [[0,"#18222F"],[0.2,"#1E3A64"],[0.4,"#4B3A82"],[0.6,"#9B3564"],[0.8,"#D6552F"],[1,"#F7C948"]];
+/* La rampa se ancla al percentil 97 de la urgencia vigente, nunca por debajo
+   del piso. El máximo sería la estadística equivocada: la distribución está
+   muy sesgada —mediana 0.005, máximo 0.22— y un solo valor atípico aplastaría
+   al resto contra el extremo frío. Con el p97 el grueso se reparte por la
+   rampa y los focos calientes saturan arriba, que es donde deben estar.
+   Sube deprisa —un brote de feromona tiene que encenderse en el acto— y baja
+   despacio, para que la escala no tiemble entre fotogramas. El valor al que
+   corresponde el extremo cálido va escrito en la leyenda: nada queda oculto. */
+let cuentaEscala = 0;
+const bufEscala = new Float64Array(CONFIG.bodega.pasillos*CONFIG.bodega.posiciones*CONFIG.bodega.niveles);
+function ajustarEscala(celdas){
+  if(cuentaEscala++ % 10) return;                 // el p97 no necesita 60 Hz
+  for(let i=0;i<celdas.length;i++) bufEscala[i] = celdas[i]._U;
+  const orden = bufEscala.slice(0, celdas.length).sort();
+  const p97 = orden[Math.floor(0.97*(orden.length-1))];
+  const objetivo = Math.max(PISO_ESCALA, p97);
+  const k = objetivo > L.escalaU ? 0.55 : 0.10;
+  L.escalaU += (objetivo - L.escalaU) * k;
+}
+/* Gamma de presentacion. En regimen la urgencia se mueve casi toda por debajo
+   de 0,35: sin esto el mapa entero cae en el extremo frio de la rampa y a
+   distancia de proyeccion no se distingue nada. La gamma reparte ese rango por
+   toda la escala sin romper la monotonia — la rampa sigue diciendo "mas
+   caliente es mas urgente" y las cifras exactas estan en la sonda y el panel.
+   La leyenda lleva las marcas en su posicion real. */
+const GAMMA = 0.58;
+function rampaUrgencia(uReal){
+  let u = clamp(uReal,0,1);
+  u = Math.pow(u, GAMMA);
+  for(let i=0;i<PARADAS.length-1;i++){
+    const [a,ca] = PARADAS[i], [b,cb] = PARADAS[i+1];
+    if(u <= b){
+      const f = (u-a)/(b-a);
+      const A = parseInt(ca.slice(1),16), B = parseInt(cb.slice(1),16);
+      const r = Math.round(((A>>16)&255)+(((B>>16)&255)-((A>>16)&255))*f);
+      const g = Math.round(((A>>8)&255)+(((B>>8)&255)-((A>>8)&255))*f);
+      const bl= Math.round((A&255)+((B&255)-(A&255))*f);
+      return "rgb("+r+","+g+","+bl+")";
+    }
+  }
+  return PARADAS[PARADAS.length-1][1];
+}
+
+function medir(){
+  const r = escenaEl.getBoundingClientRect();
+  L.dpr = Math.min(window.devicePixelRatio||1, 2);
+  cv.width = Math.round(r.width*L.dpr); cv.height = Math.round(r.height*L.dpr);
+  cv.style.width = r.width+"px"; cv.style.height = r.height+"px";
+  const margenSup = 104, margenInf = 34, margenIzq = 48;
+  const dispW = r.width - margenIzq - L.margenDer;
+  const dispH = r.height - margenSup - margenInf;
+  let w = dispW/ANCHO_TOTAL, h = dispH/ALTO_TOTAL;
+  h = Math.min(h, w*1.9); w = Math.min(w, h*2.1);
+  L.w = w; L.h = h;
+  L.ox = margenIzq + (dispW - w*ANCHO_TOTAL)/2;
+  L.oy = margenSup + (dispH - h*ALTO_TOTAL)/2;
+}
+
+const xPanel  = n => L.ox + n*(ANCHO_PANEL+PGAP)*L.w;
+const xRack   = p => ((p>>1)*(2+LANE+GAP) + ((p&1) ? 1+LANE : 0))*L.w;
+const xCarril = c => (c*(2+LANE+GAP) + 1 + LANE/2)*L.w;
+const yPos    = q => L.oy + (CROSS + q)*L.h;
+const yFrente = () => L.oy + CROSS*0.5*L.h;
+const yFondo  = () => L.oy + (CROSS + CONFIG.bodega.posiciones + CROSS*0.5)*L.h;
+
+/* Punto visual de un nodo del grafo dentro del panel de un nivel dado. */
+function puntoNodo(nodo, nivelVis){
+  const base = xPanel(clamp(nivelVis,0,2));
+  const nCorr = G.nCorredores, NP = G.N_POS;
+  if(nodo < nCorr*NP){
+    const c = Math.floor(nodo/NP), q = nodo%NP;
+    return {x: base + xCarril(c), y: yPos(q) + L.h/2};
+  }
+  if(nodo < nCorr*NP + nCorr) return {x: base + xCarril(nodo - nCorr*NP), y: yFrente()};
+  return {x: base + xCarril(nodo - nCorr*NP - nCorr), y: yFondo()};
+}
+
+function posicionAgente(ag){
+  const nivel = ag.nivelVis ?? ag.nivel;
+  if(!ag.ruta || ag.ruta.length < 2 || ag.tramo >= ag.costos.length) return puntoNodo(ag.nodo, nivel);
+  const a = puntoNodo(ag.ruta[ag.tramo], nivel);
+  const b = puntoNodo(ag.ruta[ag.tramo+1], nivel);
+  const f = clamp(ag.avance / Math.max(ag.costos[ag.tramo],1e-6), 0, 1);
+  return {x: a.x + (b.x-a.x)*f, y: a.y + (b.y-a.y)*f};
+}
+
+let animT = 0;
+function dibujar(ts){
+  animT = ts||0;
+  const est = EST;
+  cx.setTransform(L.dpr,0,0,L.dpr,0,0);
+  cx.fillStyle = "#06090F";
+  cx.fillRect(0,0,cv.width/L.dpr,cv.height/L.dpr);
+  if(!est) return;
+
+  const {w,h} = L;
+  const t = est.t;
+  const reducido = MOV_REDUCIDO.matches;
+
+  // --- marco de cada nivel + carriles de circulación ---
+  /* Los carriles son la mitad del argumento técnico: el agente NO atraviesa
+     estanterías, y por eso una celda que está al lado en línea recta puede
+     estar lejísimos en recorrido real. Si el carril no se ve, ese argumento
+     no se ve. Se pinta como suelo de nave, con eje central y bordes de rack. */
+  for(let n=0;n<3;n++){
+    const bx = xPanel(n);
+    cx.fillStyle = "#080C13";
+    cx.fillRect(bx-6, L.oy-6, ANCHO_PANEL*w+12, ALTO_TOTAL*h+12);
+    cx.strokeStyle = "#141C29"; cx.lineWidth = 1;
+    cx.strokeRect(bx-6, L.oy-6, ANCHO_PANEL*w+12, ALTO_TOTAL*h+12);
+    // suelo de circulación
+    cx.fillStyle = "#111A26";
+    for(let c=0;c<G.nCorredores;c++) cx.fillRect(bx + xCarril(c) - LANE*w/2, L.oy, LANE*w, ALTO_TOTAL*h);
+    cx.fillRect(bx, L.oy, ANCHO_PANEL*w, CROSS*h);
+    cx.fillRect(bx, L.oy + (CROSS+CONFIG.bodega.posiciones)*h, ANCHO_PANEL*w, CROSS*h);
+    // eje del carril y cantos de estantería
+    cx.save();
+    cx.strokeStyle = "#1D2A3B"; cx.lineWidth = 1; cx.setLineDash([3, 7]);
+    for(let c=0;c<G.nCorredores;c++){
+      const xc = bx + xCarril(c);
+      cx.beginPath(); cx.moveTo(xc, L.oy+2); cx.lineTo(xc, L.oy+ALTO_TOTAL*h-2); cx.stroke();
+    }
+    cx.setLineDash([]);
+    cx.strokeStyle = "#26364B";
+    for(let c=0;c<G.nCorredores;c++){
+      for(const lado of [-1, 1]){
+        const xe = bx + xCarril(c) + lado*LANE*w/2;
+        cx.beginPath(); cx.moveTo(xe, L.oy + CROSS*h); cx.lineTo(xe, L.oy + (CROSS+CONFIG.bodega.posiciones)*h); cx.stroke();
+      }
+    }
+    // pasillos transversales
+    cx.strokeStyle = "#1D2A3B"; cx.setLineDash([3, 7]);
+    for(const yy of [L.oy + CROSS*h/2, L.oy + (CROSS+CONFIG.bodega.posiciones+CROSS/2)*h]){
+      cx.beginPath(); cx.moveTo(bx+2, yy); cx.lineTo(bx+ANCHO_PANEL*w-2, yy); cx.stroke();
+    }
+    cx.restore();
+    // rótulo del nivel
+    cx.fillStyle = "#586A82"; cx.font = "500 10.5px ui-monospace,Menlo,monospace";
+    cx.textAlign = "left"; cx.textBaseline = "alphabetic";
+    cx.fillText("NIVEL "+(n+1), bx, L.oy-16);
+    cx.fillStyle = "#31415A";
+    cx.fillText(n===0?"suelo":(n===1?"medio":"alto"), bx+52, L.oy-16);
+    // rótulos de rack
+    cx.font = "600 10px ui-monospace,Menlo,monospace"; cx.textAlign = "center";
+    for(let p=0;p<8;p++){ cx.fillStyle = "#455872"; cx.fillText(LETRAS[p], bx + xRack(p) + w/2, L.oy-4); }
+  }
+  // regla de posiciones
+  cx.fillStyle = "#31415A"; cx.font = "10px ui-monospace,Menlo,monospace"; cx.textAlign = "right";
+  for(let q=0;q<CONFIG.bodega.posiciones;q+=4) cx.fillText(String(q+1).padStart(2,"0"), L.ox-10, yPos(q)+h*0.72);
+
+  // --- celdas: el color codifica urgencia ---
+  const pesos = CONFIG.pesos;
+  for(const c of est.bodega.celdas){
+    const u = calcularUrgencia(c, t, pesos);
+    const x = xPanel(c.nivel) + xRack(c.pasillo), y = yPos(c.pos);
+    cx.fillStyle = rampaUrgencia(u.U / L.escalaU);
+    cx.fillRect(x, y, w-1, h-1);
+    c._U = u.U;
+  }
+  ajustarEscala(est.bodega.celdas);
+
+  // --- feromona: canal visual propio, inconfundible ---
+  for(const c of est.bodega.celdas){
+    if(c.S <= 0.02) continue;
+    const x = xPanel(c.nivel) + xRack(c.pasillo), y = yPos(c.pos);
+    const a = clamp(0.38 + c.S*0.80, 0, 1);
+    cx.save();
+    if(c.S > 0.28){ cx.shadowColor = "rgba(34,211,238,.55)"; cx.shadowBlur = 9 + c.S*10; }
+    cx.strokeStyle = "rgba(34,211,238,"+a.toFixed(3)+")";
+    cx.lineWidth = Math.max(1.6, Math.min(3.2, 1.3 + c.S*2.4));
+    cx.strokeRect(x+1, y+1, w-3, h-3);
+    cx.shadowBlur = 0;
+    cx.fillStyle = "rgba(34,211,238,"+(c.S*0.30).toFixed(3)+")";
+    cx.fillRect(x, y, w-1, h-1);
+    if(!reducido && c.S > 0.25){
+      const lat = 0.5 + 0.5*Math.sin(animT/460 + c.idx*0.4);
+      cx.strokeStyle = "rgba(34,211,238,"+(0.16*lat).toFixed(3)+")";
+      cx.lineWidth = 3.2;
+      cx.strokeRect(x-1.4, y-1.4, w+1.6, h+1.6);
+    }
+    cx.restore();
+  }
+
+  // --- marcas persistentes: forma, no solo color ---
+  for(const c of est.bodega.celdas){
+    const x = xPanel(c.nivel) + xRack(c.pasillo), y = yPos(c.pos);
+    const cxx = x + (w-1)/2, cyy = y + (h-1)/2, r = Math.min(w,h)*0.24;
+    if(c.corregida && !c.discrepancia && t - c.corregidaEn < 3*MIN_DIA){
+      // Ajuste confirmado y cerrado. Se desvanece en tres días simulados: si se
+      // quedara para siempre, al cabo de una semana el mapa sería un campo de
+      // rombos y dejaría de decir nada. El registro de eventos lo conserva.
+      cx.save(); cx.globalAlpha = 0.42 * (1 - (t - c.corregidaEn)/(3*MIN_DIA));
+      cx.strokeStyle = "#FFFFFF"; cx.lineWidth = 1;
+      cx.beginPath(); cx.moveTo(cxx,cyy-r*0.85); cx.lineTo(cxx+r*0.85,cyy);
+      cx.lineTo(cxx,cyy+r*0.85); cx.lineTo(cxx-r*0.85,cyy); cx.closePath(); cx.stroke();
+      cx.restore();
+    }
+    if(c.discrepancia && c.detectada){
+      // El hallazgo es lo más importante que puede pasar en una celda: rombo
+      // blanco con canto oscuro, para que resalte sobre cualquier tono de rampa.
+      cx.beginPath(); cx.moveTo(cxx,cyy-r*1.15); cx.lineTo(cxx+r*1.15,cyy);
+      cx.lineTo(cxx,cyy+r*1.15); cx.lineTo(cxx-r*1.15,cyy); cx.closePath();
+      cx.fillStyle = "#FFFFFF"; cx.fill();
+      cx.strokeStyle = "rgba(6,9,15,.85)"; cx.lineWidth = 1.2; cx.stroke();
+    }
+    if(c.noVerificable){
+      // Estado de lectura, no hallazgo: se subordina al rombo.
+      cx.save(); cx.globalAlpha = 0.62;
+      cx.strokeStyle = "#F7C948"; cx.lineWidth = 1.15; cx.beginPath();
+      cx.moveTo(cxx-r*0.8,cyy-r*0.8); cx.lineTo(cxx+r*0.8,cyy+r*0.8);
+      cx.moveTo(cxx+r*0.8,cyy-r*0.8); cx.lineTo(cxx-r*0.8,cyy+r*0.8); cx.stroke();
+      cx.restore();
+    }
+    if(c.contradiccion){
+      cx.strokeStyle = "#FF4D6A"; cx.lineWidth = 1.6;
+      cx.beginPath(); cx.arc(cxx,cyy,r*1.05,0,6.284); cx.stroke();
+      cx.fillStyle = "#FF4D6A"; cx.beginPath(); cx.arc(cxx,cyy,r*0.34,0,6.284); cx.fill();
+    }
+  }
+
+  // --- ruta superpuesta del comparador ---
+  if(est.overlay) dibujarOverlay(est.overlay);
+
+  // --- estación de carga ---
+  const pe = puntoNodo(G.ESTACION, 0);
+  cx.strokeStyle = "#31415A"; cx.lineWidth = 1;
+  cx.strokeRect(pe.x-7, pe.y-7, 14, 14);
+  cx.fillStyle = "#455872"; cx.font = "700 9px ui-monospace,monospace"; cx.textAlign="center"; cx.textBaseline="middle";
+  cx.fillText("⚡", pe.x, pe.y+0.5);
+  cx.textBaseline = "alphabetic";
+
+  // --- pulsos de propagación: el momento memorable de la interfaz ---
+  dibujarPulsos(est, reducido);
+
+  // --- agentes ---
+  for(const ag of est.agentes) dibujarAgente(est, ag, reducido);
+
+  // --- celda inspeccionada por el usuario ---
+  if(celdaSonda){
+    const c = celdaSonda;
+    const x = xPanel(c.nivel) + xRack(c.pasillo), y = yPos(c.pos);
+    cx.strokeStyle = "#E8EEF6"; cx.lineWidth = 1.6;
+    cx.strokeRect(x-1.5, y-1.5, w+1, h+1);
+  }
+}
+
+function dibujarAgente(est, ag, reducido){
+  const p = posicionAgente(ag);
+  const {w,h} = L;
+
+  // ruta pendiente
+  if(ag.ruta && ag.ruta.length > 1 && ag.tramo < ag.ruta.length-1 && ag.estado !== "cargando"){
+    cx.save();
+    cx.strokeStyle = "rgba(232,238,246,.28)"; cx.lineWidth = 1.4; cx.setLineDash([4,4]);
+    cx.beginPath(); cx.moveTo(p.x, p.y);
+    for(let i=ag.tramo+1;i<ag.ruta.length;i++){ const q = puntoNodo(ag.ruta[i], ag.nivelVis ?? ag.nivel); cx.lineTo(q.x,q.y); }
+    cx.stroke(); cx.restore();
+  }
+  // objetivo
+  if(ag.objetivo){
+    const o = ag.objetivo;
+    const x = xPanel(o.nivel) + xRack(o.pasillo), y = yPos(o.pos);
+    cx.strokeStyle = "rgba(232,238,246,.85)"; cx.lineWidth = 1.4;
+    const g = 3.4;
+    cx.beginPath();
+    cx.moveTo(x-1,y+g); cx.lineTo(x-1,y-1); cx.lineTo(x+g,y-1);
+    cx.moveTo(x+w-g-1,y-1); cx.lineTo(x+w-1,y-1); cx.lineTo(x+w-1,y+g);
+    cx.moveTo(x+w-1,y+h-g-1); cx.lineTo(x+w-1,y+h-1); cx.lineTo(x+w-g-1,y+h-1);
+    cx.moveTo(x+g,y+h-1); cx.lineTo(x-1,y+h-1); cx.lineTo(x-1,y+h-g-1);
+    cx.stroke();
+    if(ag.estado === "auditando" || ag.estado === "reintentando"){
+      const lat = reducido ? 0.6 : 0.35+0.45*Math.abs(Math.sin(animT/280));
+      cx.strokeStyle = "rgba(255,255,255,"+lat.toFixed(2)+")"; cx.lineWidth = 2;
+      cx.strokeRect(x-3, y-3, w+4, h+4);
+    }
+  }
+  // estela
+  ag.trazo.push({x:p.x, y:p.y});
+  if(ag.trazo.length > 26) ag.trazo.shift();
+  cx.lineCap = "round";
+  for(let i=1;i<ag.trazo.length;i++){
+    cx.strokeStyle = "rgba(34,211,238,"+(0.03 + 0.16*i/ag.trazo.length).toFixed(3)+")";
+    cx.lineWidth = 1 + 2.2*i/ag.trazo.length;
+    cx.beginPath(); cx.moveTo(ag.trazo[i-1].x, ag.trazo[i-1].y); cx.lineTo(ag.trazo[i].x, ag.trazo[i].y); cx.stroke();
+  }
+  cx.lineCap = "butt";
+
+  // cuerpo
+  const cargando = ag.estado === "cargando";
+  const R = Math.max(5, Math.min(w,h)*0.34);
+  cx.save();
+  cx.shadowColor = "rgba(232,238,246,.55)"; cx.shadowBlur = 12;
+  cx.fillStyle = cargando ? "#455872" : "#FFFFFF";
+  cx.beginPath(); cx.arc(p.x, p.y, R*0.5, 0, 6.284); cx.fill();
+  cx.restore();
+  cx.strokeStyle = cargando ? "rgba(69,88,114,.9)" : "rgba(255,255,255,.75)";
+  cx.lineWidth = 1.2;
+  cx.beginPath(); cx.arc(p.x, p.y, R, 0, 6.284); cx.stroke();
+
+  // anillo de batería
+  const frac = clamp(ag.bateria/CONFIG.agente.autonomiaMin, 0, 1);
+  cx.strokeStyle = frac < 0.22 ? "#FF4D6A" : "rgba(232,238,246,.55)";
+  cx.lineWidth = 2.2;
+  cx.beginPath(); cx.arc(p.x, p.y, R+3.4, -Math.PI/2, -Math.PI/2 + 6.284*frac); cx.stroke();
+
+  cx.fillStyle = "rgba(232,238,246,.9)"; cx.font = "600 9px ui-monospace,monospace";
+  cx.textAlign = "center";
+  cx.fillText("AG"+ag.id, p.x, p.y - R - 7);
+}
+
+/* El contagio merece el mejor tratamiento visual de toda la interfaz: es el
+   instante en que la idea se entiende. Frente de onda que se expande por el
+   vecindario en orden de distancia y salta entre paneles de nivel. */
+function dibujarPulsos(est, reducido){
+  const ahora = performance.now();
+  const {w,h} = L;
+  for(let i=est.pulsos.length-1;i>=0;i--){
+    const pu = est.pulsos[i];
+    const edad = ahora - pu.t0;
+    const dur = reducido ? 400 : 1500;
+    if(edad > dur){ est.pulsos.splice(i,1); continue; }
+
+    const o = pu.origen;
+    const ox = xPanel(o.nivel) + xRack(o.pasillo) + (w-1)/2;
+    const oy = yPos(o.pos) + (h-1)/2;
+    // destello en el origen
+    const fo = clamp(1 - edad/520, 0, 1);
+    if(fo > 0){
+      cx.save();
+      cx.globalAlpha = fo;
+      cx.fillStyle = "#FFFFFF";
+      cx.fillRect(xPanel(o.nivel)+xRack(o.pasillo), yPos(o.pos), w-1, h-1);
+      cx.restore();
+    }
+    // frente de onda por saltos de vecindario
+    for(const tk of pu.tocadas){
+      const inicio = tk.dist*230;
+      const e = edad - inicio;
+      if(e < 0 || e > 800) continue;
+      const f = e/800;
+      const c = tk.celda;
+      const x = xPanel(c.nivel) + xRack(c.pasillo), y = yPos(c.pos);
+      const crece = f*Math.min(w,h)*1.15;
+      cx.save();
+      cx.globalAlpha = (1-f)*0.95;
+      cx.strokeStyle = "#22D3EE";
+      cx.lineWidth = 2.4*(1-f)+0.6;
+      cx.strokeRect(x-crece*0.5, y-crece*0.5, w-1+crece, h-1+crece);
+      cx.globalAlpha = (1-f)*0.34;
+      cx.fillStyle = "#22D3EE";
+      cx.fillRect(x, y, w-1, h-1);
+      cx.restore();
+      // el salto entre niveles se dibuja explícito
+      if(c.nivel !== o.nivel && f < 0.5){
+        cx.save();
+        cx.globalAlpha = (1-f*2)*0.5;
+        cx.strokeStyle = "#22D3EE"; cx.lineWidth = 1; cx.setLineDash([3,3]);
+        cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(x+(w-1)/2, y+(h-1)/2); cx.stroke();
+        cx.restore();
+      }
+    }
+    // anillo de radio duro: fuera de k el aporte es exactamente cero
+    const fr = clamp(edad/1100, 0, 1);
+    if(fr < 1){
+      cx.save();
+      cx.globalAlpha = (1-fr)*0.4;
+      cx.strokeStyle = "#22D3EE"; cx.lineWidth = 1; cx.setLineDash([2,5]);
+      const rw = (CONFIG.feromona.k+0.5)*w*2.2*fr + w, rh = (CONFIG.feromona.k+0.5)*h*2*fr + h;
+      cx.strokeRect(ox-rw/2, oy-rh/2, rw, rh);
+      cx.restore();
+    }
+  }
+}
+
+/* El recorrido se traza por tramos de un mismo nivel. Unir puntos de paneles
+   distintos dibujaría diagonales que atraviesan estanterías: justo lo que el
+   modelo de navegación nunca hace. */
+function dibujarOverlay(ov){
+  const pintar = (ruta, color, ancho, alfa, dash) => {
+    if(!ruta || !ruta.length) return;
+    cx.save();
+    cx.globalAlpha = alfa; cx.strokeStyle = color; cx.lineWidth = ancho;
+    cx.lineJoin = "round"; cx.lineCap = "round";
+    if(dash) cx.setLineDash(dash);
+    let nivelTramo = null;
+    cx.beginPath();
+    for(const {nodo,nivel} of ruta){
+      const p = puntoNodo(nodo, nivel);
+      if(nivel !== nivelTramo){ cx.moveTo(p.x,p.y); nivelTramo = nivel; }
+      else cx.lineTo(p.x,p.y);
+    }
+    cx.stroke(); cx.restore();
+  };
+  if(ov.fija)    pintar(ov.fija,    "#8FA0B6", 1.1, 0.40, [4,4]);
+  if(ov.feromap) pintar(ov.feromap, "#22D3EE", 1.4, 0.60, null);
+}
+
+/* Localiza la celda bajo el puntero. */
+function celdaEn(px, py){
+  const {w,h} = L;
+  for(let n=0;n<3;n++){
+    const bx = xPanel(n);
+    if(px < bx || px > bx + ANCHO_PANEL*w) continue;
+    for(let p=0;p<8;p++){
+      const x = bx + xRack(p);
+      if(px < x || px > x+w) continue;
+      const q = Math.floor((py - L.oy - CROSS*h)/h);
+      if(q < 0 || q >= CONFIG.bodega.posiciones) return null;
+      const idx = (p*CONFIG.bodega.posiciones + q)*CONFIG.bodega.niveles + n;
+      return EST ? EST.bodega.celdas[idx] : null;
+    }
+  }
+  return null;
+}
+let celdaSonda = null;
+</script>
+<script>
+/* =========================== §8 INTERFAZ ================================= */
+const $ = s => document.querySelector(s);
+const fmt = (v,d) => Number(v).toFixed(d===undefined?2:d);
+/* La urgencia en régimen se mueve por debajo de 0.05: con tres decimales dos
+   valores distintos se imprimen iguales y la comparación deja de significar
+   nada. Se dan decimales según la magnitud. */
+const fmtU = v => { const a = Math.abs(v); return Number(v).toFixed(a<0.01 ? 5 : (a<0.1 ? 4 : 3)); };
+const miles = v => Math.round(v).toLocaleString("es-ES");
+
+/* ---------------------------- Bucle principal ---------------------------- */
+let ultimoTs = 0, acumMetricas = 0;
+function bucle(ts){
+  requestAnimationFrame(bucle);
+  const dtReal = Math.min(0.1, (ts - ultimoTs)/1000) || 0;
+  ultimoTs = ts;
+  if(EST && EST.corriendo){
+    const dtMin = dtReal * CONFIG.sim.minPorSegundo * EST.velocidad;
+    // Se trocea para que a velocidad alta el motor no dé saltos groseros.
+    const trozos = Math.min(24, Math.max(1, Math.ceil(dtMin/2)));
+    for(let i=0;i<trozos;i++) pasoSimulacion(EST, dtMin/trozos, {});
+  }
+  // La transición del margen derecho evita que el panel tape el mapa de golpe.
+  if(Math.abs(L.margenDer - margenDerObjetivo) > 0.5){
+    L.margenDer += (margenDerObjetivo - L.margenDer)*0.18; medir();
+  }
+  dibujar(ts);
+  acumMetricas += dtReal;
+  if(acumMetricas > 0.2){ acumMetricas = 0; refrescarUI(); }
+}
+
+/* ------------------------------ Reloj y fase ----------------------------- */
+function refrescarReloj(){
+  const t = EST.t;
+  $("#relojDia").textContent = Math.floor(t/MIN_DIA);
+  const m = Math.floor(t % MIN_DIA);
+  $("#relojHora").textContent = String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  const arranque = EST.fase === "arranque";
+  const sembradas = EST.bodega.celdas.filter(c=>c.ultimaVerif!==null).length;
+  $("#faseNombre").textContent = arranque ? "Arranque en frío" : "Régimen normal";
+  $("#faseDetalle").textContent = arranque
+    ? "barrido inicial · "+sembradas+"/"+EST.bodega.celdas.length+" celdas sembradas"
+    : "urgencia + feromona · "+EST.agentes.length+(EST.agentes.length===1?" agente":" agentes");
+  const pt = $("#puntoFase");
+  pt.className = "punto " + (arranque ? "frio" : "vivo");
+}
+
+/* ------------------------------- Métricas -------------------------------- */
+function refrescarUI(){
+  if(!EST) return;
+  refrescarReloj();
+  refrescarLeyenda();
+  const b = EST.bodega, t = EST.t;
+  const abiertas = discrepanciasExistentes(b), vistas = discrepanciasDetectadas(b);
+  const k = b.contadores;
+  const aparecidas = k.aparecidas, halladas = k.corregidasDetectadas + vistas;
+  $("#mDetectadas").textContent = halladas;
+  $("#mExistentes").textContent = aparecidas;
+  $("#mBarraDet").style.width = (aparecidas ? halladas/aparecidas*100 : 0)+"%";
+  $("#mPieDisc").textContent = abiertas === 0
+    ? "ninguna abierta · "+k.corregidas+" corregidas en WMS"
+    : abiertas+(abiertas===1?" abierta ahora · ":" abiertas ahora · ")+k.corregidas+" corregidas en WMS";
+  const conf = agregarConfianza(b.celdas, t);
+  $("#mConfianza").textContent = fmt(conf,2);
+  $("#mBarraConf").style.width = (conf*100)+"%";
+  const bajas = b.celdas.filter(c=>c.ultimaVerif!==null && confianzaActual(c,t)<CONFIG.confianza.umbralBaja).length;
+  $("#mPieConf").textContent = bajas+(bajas===1?" celda":" celdas")+" bajo el umbral de "+fmt(CONFIG.confianza.umbralBaja,2);
+  $("#mDistancia").textContent = miles(EST.metricas.distancia);
+  const bat = EST.agentes.reduce((a,x)=>a+x.bateria,0)/Math.max(1,EST.agentes.length)/CONFIG.agente.autonomiaMin;
+  const cargando = EST.agentes.filter(a=>a.estado==="cargando").length;
+  $("#mBateria").textContent = cargando
+    ? cargando+(cargando===1?" agente en carga":" agentes en carga")
+    : "flota al "+fmt(bat*100,0)+" %";
+  $("#mCiclos").textContent = EST.metricas.ciclosBateria;
+  if(panelAbierto === "vDecision")    pintarDecision();
+  if(panelAbierto === "vMetricas")    pintarMetricas();
+  if(panelAbierto === "vCalibracion") pintarCalibracion();
+}
+
+function pintarMetricas(){
+  const b = EST.bodega, t = EST.t, m = EST.metricas;
+  const verificadas = b.celdas.filter(c=>c.ultimaVerif!==null).length;
+  const bajas = b.celdas.filter(c=>c.ultimaVerif!==null && confianzaActual(c,t) < CONFIG.confianza.umbralBaja).length;
+  const par = (k,v,cl) => '<div class="par'+(cl?" "+cl:"")+'"><span>'+k+'</span><span>'+v+'</span></div>';
+  const k = b.contadores;
+  $("#metSec1").innerHTML =
+    par("Celdas verificadas", verificadas+" / "+b.celdas.length) +
+    par("Auditorías realizadas", miles(m.auditorias)) +
+    par("Discrepancias aparecidas", k.aparecidas) +
+    par("Encontradas", k.corregidasDetectadas + discrepanciasDetectadas(b), "fero") +
+    par("Corregidas en WMS", k.corregidas, "fero") +
+    par("Abiertas ahora mismo", discrepanciasExistentes(b)) +
+    par("Abiertas y aún no vistas", discrepanciasExistentes(b)-discrepanciasDetectadas(b));
+  $("#metSec2").innerHTML =
+    par("Celdas bajo umbral C&lt;"+CONFIG.confianza.umbralBaja, bajas) +
+    par("Excepciones evitadas por triaje", m.excepcionesEvitadas, "fero") +
+    par("Excepciones escaladas al operario", m.excepcionesEscaladas) +
+    par("Lecturas no verificables", m.noVerificables) +
+    par("Contradicciones RFID/visión", m.contradicciones) +
+    par("Ajustes de calibración aplicados", m.ajustesAplicados);
+  $("#metSec3").innerHTML =
+    par("Distancia recorrida", miles(m.distancia)+" pos") +
+    par("Ciclos de batería consumidos", m.ciclosBateria) +
+    par("Eventos registrados", miles(EST.eventos.length)) +
+    par("Excepciones en cola", EST.colaOperario.length) +
+    par("Celdas con feromona activa", b.celdas.filter(c=>c.S>0.02).length, "fero");
+}
+
+/* ---------------------------- Panel de decisión -------------------------- */
+let panelAbierto = null;
+let foco = {tipo:"agente", id:1, celda:null};
+
+function pintarDecision(){
+  const ag = EST.agentes.find(a=>a.id===foco.id) || EST.agentes[0];
+  if(!ag) return;
+  const dec = ag.decision;
+  let principal, subtitulo;
+
+  if(foco.tipo === "celda" && foco.celda){
+    const c = foco.celda;
+    const u = calcularUrgencia(c, EST.t, CONFIG.pesos);
+    const d = distanciasDesde(ag.nodo)[c.nodo] + CONFIG.navegacion.costoNivel*Math.abs(c.nivel-ag.nivel);
+    principal = {celda:c, ...u, dist:d, utilidad:u.U/Math.pow(1+d/G.D_REF, CONFIG.utilidad.beta)};
+    subtitulo = "celda consultada · distancia desde AG-"+ag.id;
+  } else if(dec){
+    principal = dec;
+    subtitulo = "objetivo actual de AG-"+ag.id+" · "+etiquetaEstado(ag.estado);
+  } else {
+    $("#dCeldaId").textContent = "—";
+    $("#dCeldaMeta").textContent = "AG-"+ag.id+" · "+etiquetaEstado(ag.estado);
+    $("#dRivales").innerHTML = '<p class="vacio">El agente está entre objetivos. La decisión aparece al fijar el siguiente destino.</p>';
+    return;
+  }
+
+  const c = principal.celda;
+  $("#panelSubtitulo").textContent = subtitulo;
+  $("#dCeldaId").textContent = c.id;
+  $("#dCeldaMeta").textContent =
+    "clase "+c.claseABC+" · "+c.fisico.categoria.replace(/_/g," ")+" · "+c.wms.sku+
+    " · RFID "+(c.rfidLegible?"legible":"ilegible (líquido)");
+  $("#dU").textContent = fmtU(principal.U);
+  $("#dDist").textContent = fmt(principal.dist,1);
+  $("#dUtil").textContent = fmtU(principal.utilidad);
+
+  const w = CONFIG.pesos;
+  const m = principal.m === undefined ? 1 : principal.m;
+  // Los aportes que se pintan son los reales, ya escalados por la madurez del
+  // dato: si no, las barras dirían una cosa y la suma otra.
+  const aportes = { T:m*w.w1*principal.T, R:m*w.w2*principal.R, E:m*w.w3*principal.E, S:principal.S };
+  const maxA = Math.max(0.001, ...Object.values(aportes));
+  for(const k of ["T","R","E","S"]){
+    $("#b"+k).style.width = (aportes[k]/maxA*100)+"%";
+    $("#v"+k).textContent = fmtU(aportes[k]);
+  }
+  $("#dSuma").textContent = fmtU(principal.U);
+  $("#dMadurez").innerHTML = m >= 0.985
+    ? '<span style="color:var(--rotulo-tenue)">el dato anterior ya no sirve · m = '+fmt(m,2)+'</span>'
+    : 'De lo que se aprendió en la última verificación queda vigente un '+
+      '<b class="cifra">'+fmt((1-m)*100,0)+' %</b>, así que una auditoría solo recuperaría el '+
+      '<b class="cifra">'+fmt(m*100,0)+' %</b> restante. El riesgo se descuenta en esa proporción; '+
+      'la feromona pasa entera porque es evidencia de cambio, no riesgo estimado.';
+  $("#dMadurez").className = m >= 0.985 ? "formula" : "nota cian";
+  $("#dFormula").innerHTML =
+    "U = "+fmt(m,2)+"·[ "+fmt(w.w1,2)+"·"+fmt(principal.T,2)+" + "+fmt(w.w2,2)+"·"+fmt(principal.R,2)+
+    " + "+fmt(w.w3,2)+"·"+fmt(principal.E,2)+" ] + "+fmt(principal.S,2)+" = "+fmt(principal.U,3)+
+    "<br>Utilidad = "+fmt(principal.U,3)+" / (1 + "+fmt(principal.dist,1)+"/"+fmt(G.D_REF,1)+")^"+fmt(CONFIG.utilidad.beta,1)+
+    " = "+fmtU(principal.utilidad)+
+    "<br><span style='color:var(--rotulo-tenue)'>D_ref = "+fmt(G.D_REF,1)+" pos es la distancia media de ruta de esta bodega; normaliza β.</span>";
+  $("#dSecFeromona").style.display = principal.S > 0.02 ? "" : "none";
+
+  // Comparación con las descartadas de mayor urgencia bruta
+  const lista = [];
+  let veredicto = "";
+  if(dec){
+    lista.push({...dec, gana:true, rotulo:"Elegida"});
+    const mu = dec.masUrgente;
+    if(mu && mu.celda !== dec.celda){
+      lista.push({...mu, gana:false, rotulo:"Más urgente"});
+      const veces = mu.dist / Math.max(dec.dist, 0.2);
+      veredicto = "<b>"+mu.celda.id+"</b> es la celda más urgente de la bodega (U "+fmt(mu.U,3)+
+        " frente a "+fmtU(dec.U)+"), pero está "+fmt(veces,1)+" veces más lejos"+
+        (mu.motivo ? " y además está "+mu.motivo : "")+
+        ". Su utilidad cae a "+fmt(mu.utilidad,3)+" y pierde.";
+    } else {
+      veredicto = "En este instante la celda más urgente también era la más accesible: "+
+        "no hay compromiso que resolver. Ocurre en algo menos de dos de cada tres decisiones.";
+    }
+    for(const r of (dec.descartadas||[])){
+      if(lista.some(x=>x.celda === r.celda)) continue;
+      if(lista.length >= 4) break;
+      lista.push({...r, gana:false, rotulo:"Descartada"});
+    }
+  }
+  if(foco.tipo === "celda" && dec && principal.celda !== dec.celda &&
+     !lista.some(x=>x.celda === principal.celda)){
+    lista.splice(1,0,{...principal, gana:false, rotulo:"Consultada"});
+  }
+  const maxU  = Math.max(0.001, ...lista.map(r=>r.U));
+  const maxD  = Math.max(0.1,   ...lista.map(r=>r.dist));
+  const maxUt = Math.max(1e-9,  ...lista.map(r=>r.utilidad));
+  $("#dRivales").innerHTML = lista.map(r => `
+    <div class="rival ${r.gana?"gana":""}">
+      <div class="rival-id">${r.celda.id}<small>${r.rotulo}</small></div>
+      <div class="rival-barras">
+        <div class="rival-fila"><span>U</span><span class="rival-riel u"><i style="width:${r.U/maxU*100}%"></i></span><span class="rival-cifra">${fmtU(r.U)}</span></div>
+        <div class="rival-fila"><span>d</span><span class="rival-riel d"><i style="width:${r.dist/maxD*100}%"></i></span><span class="rival-cifra">${fmt(r.dist,1)} pos</span></div>
+        <div class="rival-fila"><span>util</span><span class="rival-riel util"><i style="width:${r.utilidad/maxUt*100}%"></i></span><span class="rival-cifra">${fmtU(r.utilidad)}</span></div>
+      </div>
+    </div>`).join("") + (veredicto ? '<p class="nota" style="margin-top:var(--e3)">'+veredicto+'</p>' : "");
+}
+
+const ETIQUETAS = {ocioso:"eligiendo objetivo", viajando:"en ruta", auditando:"auditando",
+                   reintentando:"reintento de triaje", regresando:"volviendo a cargar", cargando:"en carga"};
+const etiquetaEstado = e => ETIQUETAS[e] || e;
+
+/* ------------------------------ Registro --------------------------------- */
+const logEl = $("#log");
+let filasEnDom = 0;
+function alRegistrarEvento(ev){
+  $("#logCuenta").textContent = miles(EST.eventos.length)+" eventos";
+  if(!$("#dock").classList.contains("on")) return;
+  const div = document.createElement("div");
+  div.className = "log-fila nueva";
+  const hh = Math.floor((ev.timestampSimulado%MIN_DIA)/60), mm = Math.floor(ev.timestampSimulado%60);
+  const detalle = ev.detalle || (
+    "U="+fmt(ev.urgenciaAlMomento,3)+" S="+fmt(ev.desglose.S,2)+
+    " d="+fmt(ev.distanciaRuta,1)+" C₀="+fmt(ev.C0Asignada,2)+
+    " visión="+fmt(ev.confianzaModeloVision,2)+
+    (ev.reintentoTriaje?" ·triaje":"")+
+    (ev.coinciden===false?" ·RFID≠visión":"")
+  );
+  div.innerHTML =
+    '<span class="log-t">d'+Math.floor(ev.timestampSimulado/MIN_DIA)+' '+String(hh).padStart(2,"0")+':'+String(mm).padStart(2,"0")+'</span>'+
+    '<span class="log-ag">'+ev.agenteId+'</span>'+
+    '<span class="log-celda">'+ev.celda+'</span>'+
+    '<span class="log-det">'+detalle+'</span>'+
+    '<span class="log-res res-'+ev.resultado+'">'+ev.resultado.replace(/_/g," ")+'</span>';
+  logEl.appendChild(div);
+  filasEnDom++;
+  while(filasEnDom > 240){ logEl.removeChild(logEl.firstChild); filasEnDom--; }
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function rehidratarLog(){
+  logEl.innerHTML = ""; filasEnDom = 0;
+  for(const ev of EST.eventos.slice(-240)) alRegistrarEvento(ev);
+}
+
+/* --------------------------- Exportar el registro ------------------------ */
+function descargar(nombre, texto, mime){
+  const url = URL.createObjectURL(new Blob([texto],{type:mime}));
+  const a = document.createElement("a");
+  a.href = url; a.download = nombre; document.body.appendChild(a); a.click();
+  a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+const COLS = ["id","timestampSimulado","agenteId","celda","urgenciaAlMomento","T","R","E","S",
+              "utilidadCalculada","distanciaRuta","lecturaRfid","lecturaVision","coinciden",
+              "confianzaModeloVision","C0Asignada","reintentoTriaje","resultado","veredictoOperario"];
+function eventosCsv(){
+  const filas = [COLS.join(",")];
+  for(const e of EST.eventos){
+    filas.push([e.id,e.timestampSimulado.toFixed(2),e.agenteId,e.celda,e.urgenciaAlMomento,
+      e.desglose.T,e.desglose.R,e.desglose.E,e.desglose.S,e.utilidadCalculada,e.distanciaRuta,
+      e.lecturaRfid,e.lecturaVision,e.coinciden,e.confianzaModeloVision,e.C0Asignada,
+      e.reintentoTriaje,e.resultado,e.veredictoOperario].join(","));
+  }
+  return filas.join("\n");
+}
+$("#btnCsv").onclick = () => descargar("feromap_eventos.csv", eventosCsv(), "text/csv;charset=utf-8");
+$("#btnJson").onclick = () => descargar("feromap_eventos.json", JSON.stringify({
+  semilla: EST.bodega.semilla, config: CONFIG, generado: new Date().toISOString(),
+  eventos: EST.eventos, calibracion: EST.filasCalibracion
+}, null, 2), "application/json");
+</script>
+<script>
+/* ------------------------------ Controles -------------------------------- */
+const panelEl = $("#panel");
+function abrirPanel(vista){
+  document.querySelectorAll(".vista").forEach(v=>v.classList.toggle("on", v.id===vista));
+  document.querySelectorAll("[data-vista]").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.vista===vista)));
+  panelAbierto = vista;
+  panelEl.classList.add("on"); panelEl.setAttribute("aria-hidden","false");
+  margenDerObjetivo = panelEl.offsetWidth + 16;   // el mapa entero sigue visible
+  const titulos = {vDecision:["Por qué esta celda","desglose de la decisión"],
+                   vParametros:["Parámetros del motor","los sliders son parte del argumento"],
+                   vCalibracion:["Calibración del índice","confianza predicha vs. acierto real"],
+                   vMetricas:["Métricas de la corrida","segundo plano"]};
+  $("#panelTitulo").textContent = titulos[vista][0];
+  $("#panelSubtitulo").textContent = titulos[vista][1];
+  refrescarUI();
+}
+function cerrarPanel(){
+  panelEl.classList.remove("on"); panelEl.setAttribute("aria-hidden","true");
+  document.querySelectorAll("[data-vista]").forEach(b=>b.setAttribute("aria-pressed","false"));
+  panelAbierto = null; margenDerObjetivo = 24;
+}
+document.querySelectorAll("[data-vista]").forEach(b=>{
+  b.onclick = () => (panelAbierto === b.dataset.vista) ? cerrarPanel() : abrirPanel(b.dataset.vista);
+});
+$("#btnCerrarPanel").onclick = cerrarPanel;
+
+$("#btnDock").onclick = e => {
+  const on = $("#dock").classList.toggle("on");
+  e.currentTarget.setAttribute("aria-pressed", String(on));
+  if(on) rehidratarLog();
+  requestAnimationFrame(medir);
+};
+
+function fijarCorriendo(v){
+  EST.corriendo = v;
+  $("#btnPlayTxt").textContent = v ? "Pausa" : (EST.t>0 ? "Reanudar" : "Iniciar");
+  $("#btnPlay").querySelector("svg").innerHTML = v
+    ? '<rect x="2.5" y="1.5" width="3.2" height="11"/><rect x="8.3" y="1.5" width="3.2" height="11"/>'
+    : '<path d="M3 1.5v11l9-5.5z"/>';
+}
+$("#btnPlay").onclick = () => fijarCorriendo(!EST.corriendo);
+$("#btnPaso").onclick = () => {
+  // Un paso = avanzar hasta que algún agente cierre una auditoría.
+  fijarCorriendo(false);
+  const n0 = EST.metricas.auditorias;
+  let g = 0;
+  while(EST.metricas.auditorias === n0 && g++ < 4000) pasoSimulacion(EST, 0.25, {});
+  refrescarUI();
+};
+$("#btnReiniciar").onclick = () => iniciar(EST.bodega.semilla, EST.agentes.length);
+
+const grupoVel = $("#grupoVel");
+CONFIG.sim.velocidades.forEach(v=>{
+  const b = document.createElement("button");
+  b.textContent = "×"+v; b.setAttribute("aria-pressed", String(v===CONFIG.sim.velocidadInicial));
+  b.onclick = () => { EST.velocidad = v; [...grupoVel.children].forEach(x=>x.setAttribute("aria-pressed", String(x===b))); };
+  grupoVel.appendChild(b);
+});
+
+/* ------------------------------- Sliders --------------------------------- */
+/* Los cambios se reflejan de inmediato en el mapa: cuando el jurado pregunte
+   "¿por qué esos pesos?", la respuesta es moverlos en vivo. */
+function normalizarPesos(cambiado){
+  const v = {w1:+$("#sw1").value, w2:+$("#sw2").value, w3:+$("#sw3").value};
+  const suma = v.w1+v.w2+v.w3;
+  if(suma <= 0){ v.w1=v.w2=v.w3=1/3; } else { v.w1/=suma; v.w2/=suma; v.w3/=suma; }
+  CONFIG.pesos = v;
+  $("#ow1").textContent = fmt(v.w1,2); $("#ow2").textContent = fmt(v.w2,2); $("#ow3").textContent = fmt(v.w3,2);
+}
+["sw1","sw2","sw3"].forEach(id => $("#"+id).addEventListener("input", ()=>normalizarPesos(id)));
+const enlazar = (id, out, aplicar, dec) => {
+  const el = $("#"+id);
+  const sync = () => { $("#"+out).textContent = fmt(+el.value, dec===undefined?2:dec); aplicar(+el.value); };
+  el.addEventListener("input", sync); sync();
+};
+enlazar("sS0","oS0", v=>CONFIG.feromona.S0=v);
+enlazar("sRho","oRho", v=>CONFIG.feromona.rho=v);
+enlazar("sK","oK", v=>CONFIG.feromona.k=v, 0);
+enlazar("sLambda","oLambda", v=>CONFIG.feromona.lambda=v);
+enlazar("sBeta","oBeta", v=>CONFIG.utilidad.beta=v, 1);
+enlazar("sAgentes","oAgentes", v=>{
+  if(!EST || EST.agentes.length === v) return;
+  while(EST.agentes.length < v) EST.agentes.push(crearAgente(EST.agentes.length+1));
+  while(EST.agentes.length > v){
+    const ag = EST.agentes.pop();
+    if(ag.objetivo) ag.objetivo.reservadaPor = null;
+  }
+}, 0);
+
+/* --------------------- Inyección manual de discrepancias ----------------- */
+(function poblarSelectores(){
+  const sp = $("#injPasillo"), sq = $("#injPos"), sn = $("#injNivel");
+  for(let i=0;i<8;i++) sp.add(new Option("Pasillo "+LETRAS[i], String(i)));
+  for(let i=0;i<CONFIG.bodega.posiciones;i++) sq.add(new Option("Pos "+String(i+1).padStart(2,"0"), String(i)));
+  for(let i=0;i<3;i++) sn.add(new Option("Nivel "+(i+1), String(i)));
+  sp.value = "5"; sq.value = "9"; sn.value = "1";
+})();
+const celdaDeSelectores = () => EST.bodega.celdas[
+  ((+$("#injPasillo").value)*CONFIG.bodega.posiciones + (+$("#injPos").value))*3 + (+$("#injNivel").value)];
+
+function inyectarClusterEn(celda, n){
+  const rng = EST.bodega.rngMundo;
+  let puestas = 0;
+  if(aplicarDiscrepancia(celda, rng, "inyeccion_manual", EST.bodega.contadores)) puestas++;
+  const vecinos = vecindario(EST.bodega, celda, 2);
+  for(const v of vecinos){
+    if(puestas >= n) break;
+    if(rng.prob(0.62) && aplicarDiscrepancia(v, rng, "inyeccion_manual", EST.bodega.contadores)) puestas++;
+  }
+  return puestas;
+}
+$("#btnInyectar").onclick = () => {
+  const c = celdaDeSelectores();
+  aplicarDiscrepancia(c, EST.bodega.rngMundo, "inyeccion_manual", EST.bodega.contadores);
+  destellar(c, "Discrepancia inyectada en "+c.id);
+};
+$("#btnInyectarClus").onclick = () => {
+  const c = celdaDeSelectores();
+  const n = inyectarClusterEn(c, 5);
+  destellar(c, "Clúster de "+n+" errores en torno a "+c.id);
+};
+$("#btnResembrar").onclick = () => iniciar(+$("#injSemilla").value || 1, EST.agentes.length);
+
+const destelloEl = $("#destello");
+let destelloTmr = null;
+function destellar(celda, texto){
+  const x = xPanel(celda.nivel) + xRack(celda.pasillo) + L.w/2;
+  const y = yPos(celda.pos);
+  destelloEl.style.left = x+"px"; destelloEl.style.top = y+"px";
+  destelloEl.textContent = texto;
+  destelloEl.classList.add("on");
+  clearTimeout(destelloTmr);
+  destelloTmr = setTimeout(()=>destelloEl.classList.remove("on"), 2600);
+}
+
+/* --------------- Propuesta de ajuste de pesos: aprobación humana --------- */
+function alProponerPesos(prop){
+  const hueco = $("#propuestaHueco");
+  hueco.innerHTML = `
+    <div class="propuesta">
+      <h3><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#D6552F" stroke-width="1.5" aria-hidden="true"><path d="M7 1.6 13 12H1z"/><path d="M7 5.6v3M7 10.2v.1"/></svg>
+      Propuesta de ajuste — requiere aprobación</h3>
+      <p>${prop.evidencia}</p>
+      <div class="pares">w₁ ${fmt(CONFIG.pesos.w1,2)} → ${fmt(prop.pesos.w1,2)} · w₂ ${fmt(CONFIG.pesos.w2,2)} → ${fmt(prop.pesos.w2,2)} · w₃ ${fmt(CONFIG.pesos.w3,2)} → ${fmt(prop.pesos.w3,2)}</div>
+      <p style="color:var(--rotulo-tenue)">Estos pesos cambian <b style="color:var(--lectura)">a dónde va el agente</b>. El sistema nunca los mueve solo.</p>
+      <div class="acc"><button class="si" id="propSi">Aprobar</button><button class="no" id="propNo">Rechazar</button></div>
+    </div>`;
+  const cerrar = txt => { hueco.innerHTML = '<p class="nota" style="margin-bottom:var(--e4)">'+txt+'</p>'; EST.propuestaResuelta = true; EST.propuesta = null; };
+  $("#propSi").onclick = () => {
+    $("#sw1").value = prop.pesos.w1; $("#sw2").value = prop.pesos.w2; $("#sw3").value = prop.pesos.w3;
+    normalizarPesos();
+    EST.eventos.push({id:++seqEvento, timestampSimulado:EST.t, agenteId:"HUMANO", celda:"—",
+      urgenciaAlMomento:0, desglose:{T:0,R:0,E:0,S:0}, utilidadCalculada:0, distanciaRuta:0,
+      lecturaRfid:"—", lecturaVision:"—", coinciden:null, confianzaModeloVision:0, C0Asignada:0,
+      reintentoTriaje:false, resultado:"ajuste_pesos_aprobado",
+      detalle:"w₁="+fmt(CONFIG.pesos.w1,2)+" w₂="+fmt(CONFIG.pesos.w2,2)+" w₃="+fmt(CONFIG.pesos.w3,2)+" · "+prop.evidencia,
+      veredictoOperario:"aprobado"});
+    alRegistrarEvento(EST.eventos[EST.eventos.length-1]);
+    cerrar("Ajuste aprobado por el operador y registrado en el log con la evidencia que lo justificó.");
+  };
+  $("#propNo").onclick = () => cerrar("Propuesta rechazada. Los pesos siguen como estaban; queda constancia de que se evaluó.");
+  if(panelAbierto !== "vParametros"){
+    const btn = document.querySelector('[data-vista="vParametros"]');
+    btn.classList.add("on"); setTimeout(()=>btn.classList.remove("on"), 6000);
+  }
+}
+
+/* --------------------------- Curva de calibración ------------------------ */
+function pintarCalibracion(){
+  const cal = EST.calibracion, cont = $("#calibContenido");
+  if(cal.total < 5){
+    cont.innerHTML = '<p class="vacio">La curva se abre cuando dice algo.<br>'+
+      'Lleva <b class="cifra">'+cal.total+'</b> verificaciones del operario; hacen falta al menos 5.</p>';
+    $("#calibAjustes").innerHTML = '<p class="vacio">Sin evidencia suficiente para corregir C₀.</p>';
+    return;
+  }
+  const W = 330, H = 250, P = 34;
+  const px = v => P + v*(W-P-12), py = v => H-P - v*(H-P-26);
+  let svg = '<svg class="grafico" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Curva de calibración: para cada tramo de evidencia se muestra la confianza que el sistema declara frente a la tasa real de acierto, antes y después de la corrección automática">';
+  for(let i=0;i<=5;i++){
+    const v = i/5;
+    svg += '<line x1="'+px(0)+'" y1="'+py(v)+'" x2="'+px(1)+'" y2="'+py(v)+'" stroke="#1C2635"/>'+
+           '<text x="'+(P-6)+'" y="'+(py(v)+3)+'" text-anchor="end">'+v.toFixed(1)+'</text>'+
+           '<text x="'+px(v)+'" y="'+(H-P+14)+'" text-anchor="middle">'+v.toFixed(1)+'</text>';
+  }
+  svg += '<line x1="'+px(0)+'" y1="'+py(0)+'" x2="'+px(1)+'" y2="'+py(1)+'" stroke="#455872" stroke-dasharray="3 3"/>'+
+         '<text x="'+px(0.02)+'" y="'+py(0.94)+'" text-anchor="start" fill="#586A82">la diagonal es la calibración perfecta</text>';
+
+  const pts = cal.tramos.filter(t => t.n >= 4);
+  // Corrección: cada tramo se dibuja dos veces, en la posición que ocupaba con
+  // la evidencia bruta y en la que ocupa ya corregido. El trazo entre ambas es
+  // literalmente lo que el sistema aprendió de la verificación humana.
+  for(const t of pts){
+    if(Math.abs(t.base - t.predicha) > 0.012){
+      svg += '<line x1="'+px(t.base)+'" y1="'+py(t.real)+'" x2="'+px(t.predicha)+'" y2="'+py(t.real)+
+             '" stroke="#D6552F" stroke-width="1" stroke-dasharray="2 2"/>'+
+             '<circle cx="'+px(t.base)+'" cy="'+py(t.real)+'" r="2.6" fill="none" stroke="#D6552F" stroke-width="1.2"/>';
+    }
+  }
+  if(pts.length > 1){
+    svg += '<polyline fill="none" stroke="#22D3EE" stroke-width="1.8" points="'+
+      pts.map(t => px(t.predicha)+","+py(t.real)).join(" ")+'"/>';
+  }
+  for(const t of pts){
+    const r = Math.min(7, 2.6 + Math.sqrt(t.n)*0.55);
+    svg += '<circle cx="'+px(t.predicha)+'" cy="'+py(t.real)+'" r="'+r+'" fill="#22D3EE"/>';
+  }
+  svg += '<g transform="translate('+px(0.02)+','+py(0.80)+')">'+
+         '<circle cx="4" cy="-3" r="2.6" fill="none" stroke="#D6552F" stroke-width="1.2"/><text x="13" y="0" fill="#586A82">evidencia sin corregir</text>'+
+         '<circle cx="4" cy="10" r="3.4" fill="#22D3EE"/><text x="13" y="13" fill="#586A82">tras calibrar</text></g>';
+  svg += '<text x="'+px(0.5)+'" y="'+(H-4)+'" text-anchor="middle" fill="#586A82">confianza declarada</text>'+
+         '<text x="11" y="'+py(0.5)+'" text-anchor="middle" transform="rotate(-90 11 '+py(0.5)+')" fill="#586A82">acierto real</text></svg>';
+
+  const peso = pts.reduce((s,t)=>s+t.n, 0) || 1;
+  const bruta   = pts.reduce((s,t)=>s + (t.base    - t.real)*t.n, 0) / peso;
+  const residual= pts.reduce((s,t)=>s + (t.predicha- t.real)*t.n, 0) / peso;
+
+  cont.innerHTML = svg +
+    '<p class="nota '+(residual>0.06?"roja":"cian")+'" style="margin-top:var(--e3)">'+
+    '<b class="cifra">'+cal.total+'</b> verificaciones presenciales del operario. '+
+    (residual > 0.06
+      ? 'El sistema sigue <b>sobreconfiado</b>: promete <b class="cifra">'+fmt(residual,2)+
+        '</b> más acierto del que consigue. La corrección aún no ha reunido evidencia suficiente en todos los tramos.'
+      : 'El índice está <b>calibrado</b>: lo que el sistema declara coincide con lo que acierta '+
+        '(desvío <b class="cifra">'+fmt(Math.abs(residual),2)+'</b>). '+
+        'Llegar ahí exigió corregir la evidencia a la baja en <b class="cifra">'+fmt(bruta,2)+
+        '</b>: los círculos naranjas son donde caía cada tramo antes de aprender de la verificación humana.')+
+    '</p>';
+
+  const conAjuste = pts.filter(t => Math.abs(t.factor-1) > 0.02);
+  $("#calibAjustes").innerHTML = conAjuste.length
+    ? conAjuste.map(t => '<div class="rival-fila" style="grid-template-columns:82px 1fr 66px;padding:5px 0;border-bottom:1px solid var(--reticula)">'+
+        '<span class="mono" style="color:var(--rotulo)">'+t.lo.toFixed(1)+'–'+t.hi.toFixed(1)+'</span>'+
+        '<span style="font-size:11px;color:var(--rotulo-tenue)">dijo '+fmt(t.predicha,2)+' · acertó '+fmt(t.real,2)+' · n='+t.n+'</span>'+
+        '<span class="mono" style="text-align:right;color:'+(t.factor<1?"#D6552F":"#4ADE80")+'">×'+fmt(t.factor,2)+'</span></div>').join("")
+    : '<p class="vacio">Ningún tramo reúne aún las 4 observaciones mínimas para corregirse.</p>';
+}
+
+/* ------------------------- Sonda sobre el mapa --------------------------- */
+const sondaEl = $("#sonda");
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect();
+  const c = celdaEn(e.clientX-r.left, e.clientY-r.top);
+  celdaSonda = c;
+  if(!c){ sondaEl.classList.remove("on"); cv.style.cursor="default"; return; }
+  cv.style.cursor = "pointer";
+  const u = calcularUrgencia(c, EST.t, CONFIG.pesos);
+  const conf = confianzaActual(c, EST.t);
+  const marcas = [];
+  if(c.discrepancia && c.detectada) marcas.push("discrepancia confirmada");
+  if(c.noVerificable) marcas.push("no verificable (oclusión)");
+  if(c.contradiccion) marcas.push("RFID ≠ visión");
+  if(!c.rfidLegible) marcas.push("RFID ilegible por líquido");
+  sondaEl.innerHTML = "<b>"+c.id+"</b> <span style='color:var(--rotulo-tenue);font-size:11px'>clase "+c.claseABC+"</span>"+
+    "<dl><dt>Urgencia U</dt><dd>"+fmt(u.U,3)+"</dd>"+
+    "<dt>T · R · E</dt><dd>"+fmt(u.T,2)+" · "+fmt(u.R,2)+" · "+fmt(u.E,2)+"</dd>"+
+    "<dt>Feromona S</dt><dd style='color:"+(u.S>0.02?"#22D3EE":"inherit")+"'>"+fmt(u.S,2)+"</dd>"+
+    "<dt>Confianza C</dt><dd>"+(c.ultimaVerif===null?"sin datos":fmt(conf,2))+"</dd>"+
+    "<dt>Última verif.</dt><dd>"+(c.ultimaVerif===null?"nunca":fmt((EST.t-c.ultimaVerif)/MIN_DIA,1)+" d")+"</dd></dl>"+
+    (marcas.length?"<p style='margin-top:6px;font-size:11px;color:var(--u5)'>"+marcas.join(" · ")+"</p>":"");
+  sondaEl.classList.add("on");
+  const rr = escenaEl.getBoundingClientRect();
+  let lx = e.clientX-rr.left+16, ly = e.clientY-rr.top+16;
+  if(lx + 200 > rr.width) lx = e.clientX-rr.left-200;
+  if(ly + 150 > rr.height) ly = e.clientY-rr.top-150;
+  sondaEl.style.left = lx+"px"; sondaEl.style.top = ly+"px";
+});
+cv.addEventListener("mouseleave", ()=>{ sondaEl.classList.remove("on"); celdaSonda=null; });
+cv.addEventListener("click", e => {
+  const r = cv.getBoundingClientRect();
+  const px = e.clientX-r.left, py = e.clientY-r.top;
+  // ¿se hizo clic sobre un agente?
+  for(const ag of EST.agentes){
+    const p = posicionAgente(ag);
+    if(Math.hypot(p.x-px, p.y-py) < 16){ foco = {tipo:"agente", id:ag.id, celda:null}; abrirPanel("vDecision"); return; }
+  }
+  const c = celdaEn(px, py);
+  if(c){ foco = {tipo:"celda", id:foco.id, celda:c}; abrirPanel("vDecision"); }
+});
+</script>
+<script>
+/* --------------------------- Comparador ---------------------------------- */
+/* Misma bodega, misma semilla, mismos errores. La única diferencia es la
+   política de decisión. Sin eso, la comparación no valdría nada. */
+/* Presupuesto de vuelo, no de calendario. Un programa de auditoría real tiene
+   un número fijo de horas de dron al día y no alcanza para pasar por todas las
+   ubicaciones: la pregunta operativa es en qué gastarlas. Se corre hasta las
+   24 h y se leen por el camino los hitos de 8 y 12 h, para poder enseñar cómo
+   cambia la ventaja según lo apretado que esté el presupuesto. */
+const CMP = { presupuestoMin:1440, hitos:[480,720,1440], agentes:2, paso:0.5, trozo:120 };
+
+function estadoHeadless(bodega, nAgentes){
+  return {
+    bodega, t:0, fase:"regimen", silencioso:true,
+    agentes: Array.from({length:nAgentes},(_,i)=>crearAgente(i+1)),
+    eventos:[], filasCalibracion:[], calibracion: calibrarConfianza([]),
+    colaOperario:[], pulsos:[], ultimoMovimiento:0, ultimaEvaporacion:0,
+    propuesta:null, propuestaResuelta:true, corriendo:false, velocidad:1,
+    metricas:{ excepcionesEvitadas:0, excepcionesEscaladas:0, noVerificables:0,
+               contradicciones:0, ciclosBateria:0, distancia:0, auditorias:0,
+               ajustesAplicados:0, falsosNegativos:0 }
+  };
+}
+
+/* Se corre por trozos y cediendo el hilo, para que la barra de progreso del
+   modal se pinte de verdad en vez de congelarse. */
+function correrEstrategia(semilla, estrategia, alAvanzar){
+  return new Promise(resolve => {
+    const bodega = crearEscenario(semilla, true);
+    const est = estadoHeadless(bodega, CMP.agentes);
+    const muestras = [{t:0, dist:0, det:0, existentes:discrepanciasExistentes(bodega)}];
+    const hitos = [];
+    const ruta = [];
+    let ultimoNodo = -1, siguienteHito = 0;
+    const opciones = {estrategia, erroresDinamicos:true, sinOperario:true};
+    const foto = () => ({
+      t: est.t, dist: est.metricas.distancia,
+      det: discrepanciasDetectadas(bodega), existentes: discrepanciasExistentes(bodega),
+      auditorias: est.metricas.auditorias, ciclos: est.metricas.ciclosBateria,
+      cobertura: bodega.celdas.filter(c => c.visitas > 0).length / bodega.celdas.length
+    });
+    const trozo = () => {
+      const hasta = Math.min(CMP.presupuestoMin, est.t + CMP.trozo);
+      while(est.t < hasta){
+        pasoSimulacion(est, CMP.paso, opciones);
+        const ag = est.agentes[0];
+        if(ag.nodo !== ultimoNodo && ruta.length < 1400){ ruta.push({nodo:ag.nodo, nivel:ag.nivel}); ultimoNodo = ag.nodo; }
+        muestras.push({t:est.t, dist:est.metricas.distancia,
+                       det:discrepanciasDetectadas(bodega), existentes:discrepanciasExistentes(bodega)});
+        if(siguienteHito < CMP.hitos.length && est.t >= CMP.hitos[siguienteHito]){
+          hitos.push(foto()); siguienteHito++;
+        }
+      }
+      if(alAvanzar) alAvanzar(est.t/CMP.presupuestoMin);
+      if(est.t < CMP.presupuestoMin){ setTimeout(trozo, 0); return; }
+      while(hitos.length < CMP.hitos.length) hitos.push(foto());
+      resolve({estrategia, muestras, hitos, ruta, final: hitos[hitos.length-1]});
+    };
+    setTimeout(trozo, 0);
+  });
+}
+
+const veloEl = $("#velo");
+$("#btnComparar").onclick = () => { veloEl.classList.add("on"); lanzarComparacion(); };
+$("#btnCerrarCmp").onclick = () => veloEl.classList.remove("on");
+veloEl.addEventListener("click", e => { if(e.target === veloEl) veloEl.classList.remove("on"); });
+document.addEventListener("keydown", e => {
+  if(e.key !== "Escape") return;
+  if(veloEl.classList.contains("on")) veloEl.classList.remove("on");
+  else if(panelAbierto) cerrarPanel();
+});
+
+function lanzarComparacion(){
+  const cuerpo = $("#cmpCuerpo");
+  cuerpo.innerHTML = '<div class="corriendo"><p>Corriendo ambas estrategias en modo acelerado, sin render…</p>'+
+    '<div class="barra"><i id="cmpBarra" style="width:0%"></i></div></div>';
+  const semilla = EST.bodega.semilla;
+  const estabaCorriendo = EST.corriendo; fijarCorriendo(false);
+  let fase = 0;
+  const pintaProgreso = f => { const b = $("#cmpBarra"); if(b) b.style.width = ((fase+f)/2*100)+"%"; };
+  correrEstrategia(semilla, "fija", pintaProgreso).then(fija => {
+    fase = 1;
+    return correrEstrategia(semilla, "feromap", pintaProgreso).then(fero => {
+      pintarComparacion(fija, fero);
+      EST.overlay = {fija: fija.ruta, feromap: fero.ruta};
+      if(estabaCorriendo) fijarCorriendo(true);
+    });
+  });
+}
+
+function pintarComparacion(fija, fero){
+  const W = 940, H = 252, P = 46;
+  const maxD = Math.max(fija.final.dist, fero.final.dist) * 1.02;
+  const maxN = Math.max(fija.final.existentes, fero.final.existentes, 1);
+  const px = v => P + v/maxD*(W-P-24);
+  const py = v => H-P - v/maxN*(H-P-30);
+  const linea = (r,color,ancho,dash) => {
+    const pts = []; let ultimo = -1;
+    for(const m of r.muestras){
+      if(m.det === ultimo && pts.length){ pts[pts.length-1] = px(m.dist)+","+py(m.det); continue; }
+      pts.push(px(m.dist)+","+py(m.det)); ultimo = m.det;
+    }
+    return '<polyline fill="none" stroke="'+color+'" stroke-width="'+ancho+'" '+
+           (dash?'stroke-dasharray="'+dash+'" ':'')+'points="'+pts.join(" ")+'"/>';
+  };
+  let svg = '<svg class="grafico" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Discrepancias detectadas frente a distancia recorrida, para el barrido de ruta fija y para FEROMAP, con marcas a las 8, 12 y 24 horas de vuelo">';
+  for(let i=0;i<=4;i++){
+    const v = maxN*i/4;
+    svg += '<line x1="'+P+'" y1="'+py(v)+'" x2="'+(W-24)+'" y2="'+py(v)+'" stroke="#1C2635"/>'+
+           '<text x="'+(P-8)+'" y="'+(py(v)+3)+'" text-anchor="end">'+Math.round(v)+'</text>';
+  }
+  for(let i=0;i<=5;i++) svg += '<text x="'+px(maxD*i/5)+'" y="'+(H-P+16)+'" text-anchor="middle">'+miles(maxD*i/5)+'</text>';
+
+  // Verdad del mundo: discrepancias realmente existentes en cada momento.
+  svg += '<polyline fill="none" stroke="#455872" stroke-width="1.2" stroke-dasharray="1 4" points="'+
+         fero.muestras.filter((m,i)=>i%30===0).map(m=>px(m.dist)+","+py(m.existentes)).join(" ")+'"/>'+
+         '<text x="'+(W-26)+'" y="'+(py(fero.final.existentes)-8)+'" text-anchor="end" fill="#586A82">discrepancias realmente existentes</text>';
+  svg += linea(fija, "#7F8FA6", 2, "5 4") + linea(fero, "#22D3EE", 2.6, null);
+
+  // Marcas de presupuesto sobre cada curva.
+  CMP.hitos.forEach((min,i)=>{
+    for(const [r,color] of [[fija,"#7F8FA6"],[fero,"#22D3EE"]]){
+      const h = r.hitos[i]; if(!h) continue;
+      svg += '<circle cx="'+px(h.dist)+'" cy="'+py(h.det)+'" r="4" fill="#0D131C" stroke="'+color+'" stroke-width="2"/>';
+    }
+    const hf = fero.hitos[i];
+    if(hf) svg += '<text x="'+px(hf.dist)+'" y="'+(py(hf.det)-11)+'" text-anchor="middle" fill="#586A82">'+(min/60)+' h</text>';
+  });
+  svg += '<g transform="translate('+(P+10)+',22)">'+
+         '<line x1="0" y1="0" x2="22" y2="0" stroke="#22D3EE" stroke-width="2.6"/><text x="28" y="3" fill="#7F8FA6">FEROMAP</text>'+
+         '<line x1="0" y1="14" x2="22" y2="14" stroke="#7F8FA6" stroke-width="2" stroke-dasharray="5 4"/><text x="28" y="17" fill="#7F8FA6">barrido de ruta fija</text>'+
+         '</g>';
+  svg += '<text x="'+(W/2)+'" y="'+(H-4)+'" text-anchor="middle" fill="#586A82">distancia recorrida (posiciones)</text>';
+  svg += '<text x="14" y="'+(H/2)+'" text-anchor="middle" transform="rotate(-90 14 '+(H/2)+')" fill="#586A82">discrepancias detectadas</text>';
+  svg += '</svg>';
+
+  // --- Tabla de ventaja segun lo apretado que este el presupuesto ---
+  const filas = CMP.hitos.map((min,i)=>{
+    const j = fija.hitos[i], f = fero.hitos[i];
+    const vent = j.det > 0 ? ((f.det/j.det - 1)*100) : (f.det > 0 ? Infinity : 0);
+    const dd = j.dist > 0 ? ((f.dist/j.dist - 1)*100) : 0;
+    const txtVent = !isFinite(vent) ? "+∞" : (vent>=0?"+":"")+fmt(vent,0)+" %";
+    return '<tr>'+
+      '<td><b>'+(min/60)+' h</b><small>cobertura '+fmt(j.cobertura*100,0)+' % / '+fmt(f.cobertura*100,0)+' %</small></td>'+
+      '<td class="cif">'+j.det+' / '+j.existentes+'</td>'+
+      '<td class="cif fero">'+f.det+' / '+f.existentes+'</td>'+
+      '<td class="cif '+(vent>0?"bien":(vent<0?"mal":""))+'">'+txtVent+'</td>'+
+      '<td class="cif">'+miles(j.dist)+'</td>'+
+      '<td class="cif fero">'+miles(f.dist)+'</td>'+
+      '<td class="cif '+(dd<-0.5?"bien":(dd>0.5?"mal":""))+'">'+
+        (Math.abs(dd)<0.5 ? "igual" : (dd>0?"+":"")+fmt(dd,0)+" %")+'</td></tr>';
+  }).join("");
+
+  const h0 = {j:fija.hitos[0], f:fero.hitos[0]};
+  const hN = {j:fija.hitos[CMP.hitos.length-1], f:fero.hitos[CMP.hitos.length-1]};
+  const ganaAjustado = h0.f.det > h0.j.det;
+  const dd0 = h0.j.dist>0 ? (1 - h0.f.dist/h0.j.dist)*100 : 0;
+
+  let veredicto;
+  if(ganaAjustado){
+    veredicto = 'Con <b>8 h de vuelo</b> —el presupuesto que de verdad tiene un programa de auditoría— '.replace('<b>','<span class="n">').replace('</b>','</span>')+
+      'FEROMAP encontró <span class="n">'+h0.f.det+'</span> de las '+h0.f.existentes+' discrepancias vivas, frente a <span class="n">'+h0.j.det+
+      '</span> del barrido fijo'+(dd0>1?', recorriendo un <span class="n">'+fmt(dd0,0)+' %</span> menos':'')+'. '+
+      '<span style="color:var(--rotulo)">Con 24 h la diferencia se estrecha a '+hN.f.det+' contra '+hN.j.det+
+      ': cuando el recorrido deja de ser escaso, pasar por todas partes también funciona. '+
+      'La ventaja de decidir a dónde ir vale exactamente lo que vale el tiempo de vuelo.</span>';
+  } else {
+    veredicto = 'En esta semilla el barrido fijo aguantó el presupuesto ajustado ('+h0.j.det+' contra '+h0.f.det+
+      ' con 8 h de vuelo). El resultado es el que salió: no se maquilla. '+
+      '<span style="color:var(--rotulo)">Vale la pena probar otras semillas en Parámetros.</span>';
+  }
+
+  $("#cmpCuerpo").innerHTML =
+    '<div class="veredicto">'+veredicto+'</div>' + svg +
+    '<table class="tabla-cmp"><thead><tr>'+
+      '<th>Presupuesto<br>de vuelo</th><th colspan="3">Discrepancias detectadas</th><th colspan="3">Distancia recorrida (pos)</th>'+
+    '</tr><tr class="sub">'+
+      '<th></th><th>ruta fija</th><th>FEROMAP</th><th>ventaja</th><th>ruta fija</th><th>FEROMAP</th><th>diferencia</th>'+
+    '</tr></thead><tbody>'+filas+'</tbody></table>'+
+    '<p class="nota cian" style="margin-top:var(--e4)">Ambos recorridos quedaron superpuestos sobre el mapa: '+
+    '<span style="color:var(--rotulo)">gris punteado</span> el barrido metódico, '+
+    '<span style="color:var(--feromona)">cian</span> la trayectoria dirigida por urgencia. '+
+    'Los errores nuevos salen de un generador independiente del de lectura y con cadencia atada al tiempo simulado: '+
+    'las dos estrategias ven exactamente el mismo mundo aunque tomen decisiones distintas. '+
+    'Semilla <b class="cifra">'+EST.bodega.semilla+'</b> · '+CMP.agentes+' agentes · 480 ubicaciones.</p>'+
+    '<div style="display:flex;gap:var(--e2);margin-top:var(--e4)">'+
+      '<button class="btn btn-suelto" id="cmpQuitar" style="flex:1;justify-content:center">Quitar recorridos del mapa</button>'+
+      '<button class="btn btn-suelto btn-clave" id="cmpCerrar2" style="flex:1;justify-content:center">Volver al mapa</button>'+
+    '</div>';
+  $("#cmpQuitar").onclick = () => { EST.overlay = null; };
+  $("#cmpCerrar2").onclick = () => veloEl.classList.remove("on");
+}
+
+/* ---------------------------- Demo guiada -------------------------------- */
+/* ~90 segundos. Abre y cierra los paneles pertinentes en cada momento y se
+   puede pausar en cualquier punto. */
+const avisoEl = $("#aviso");
+let demo = null;
+const GUION = [
+  { rotulo:"1 / 6", texto:"Arranque en frío: sin historial, la urgencia no tiene base. El sistema hace un barrido completo que siembra Δt y C₀ — verifica de más, a propósito.",
+    // El barrido de siembra son ~480 auditorías: a x64 tardaría 20 s reales y
+    // se comería un cuarto de la demo. A x256 cabe en unos seis segundos.
+    entrar(){ cerrarPanel(); fijarVel(256); fijarCorriendo(true); },
+    hasta(){ return EST.fase === "regimen"; }, maxMs:16000 },
+
+  { rotulo:"2 / 6", texto:"Régimen normal. El mapa se calienta solo con el paso del tiempo y el agente prioriza: urgencia dividida por distancia de ruta.",
+    entrar(){ fijarVel(16); foco={tipo:"agente",id:1,celda:null}; abrirPanel("vDecision"); }, maxMs:15000 },
+
+  { rotulo:"3 / 6", texto:"Se inyecta un clúster de errores. Cuando el agente confirme el primero, la feromona se contagia al vecindario y la ruta se desvía.",
+    entrar(){ cerrarPanel(); fijarVel(4); inyectarCercaDelAgente(); },
+    hasta(){ return EST.pulsos.length > 0 && performance.now() - demo.t0 > 9000; }, maxMs:26000 },
+
+  { rotulo:"4 / 6", texto:"RFID y visión se contradicen: C₀ cae a 0.20 y el caso escala al operario como alerta de máxima prioridad. La oclusión, en cambio, se reporta como no verificable — nunca como faltante.",
+    entrar(){ forzarContradiccion(); $("#dock").classList.add("on"); $("#btnDock").setAttribute("aria-pressed","true"); rehidratarLog(); requestAnimationFrame(medir); }, maxMs:13000 },
+
+  { rotulo:"5 / 6", texto:"Las verificaciones del operario pueblan la curva de calibración. El índice de confianza se corrige solo; los pesos de urgencia, no: esos requieren aprobación.",
+    entrar(){ $("#dock").classList.remove("on"); $("#btnDock").setAttribute("aria-pressed","false"); requestAnimationFrame(medir); fijarVel(64); abrirPanel("vCalibracion"); }, maxMs:15000 },
+
+  { rotulo:"6 / 6", texto:"El argumento cuantitativo: misma bodega, misma semilla, mismos errores, dos estrategias.",
+    entrar(){ cerrarPanel(); fijarVel(16); veloEl.classList.add("on"); lanzarComparacion(); }, maxMs:9000 }
+];
+
+function fijarVel(v){
+  EST.velocidad = v;
+  [...grupoVel.children].forEach(b => b.setAttribute("aria-pressed", String(b.textContent === "×"+v)));
+}
+/* La celda a la que el agente ya se dirige. Sembrar el caso ahí garantiza que
+   la demo lo alcance en segundos; lo que se demuestra después —la propagación
+   y el desvío de ruta— ocurre por el mecanismo real, sin ayuda. */
+function celdaInminente(){
+  const ag = EST.agentes.find(a => a.objetivo) || EST.agentes[0];
+  if(ag && ag.objetivo) return ag.objetivo;
+  const cand = seleccionarObjetivo(EST.bodega, EST.agentes[0], EST.t, CONFIG.pesos, null);
+  return cand ? cand.celda : EST.bodega.celdas[0];
+}
+function inyectarCercaDelAgente(){
+  const celda = celdaInminente();
+  const n = inyectarClusterEn(celda, 6);
+  destellar(celda, "Clúster de "+n+" errores inyectado en torno a "+celda.id);
+}
+function forzarContradiccion(){
+  const celda = celdaInminente();
+  celda._forzarContradiccion = true;
+  destellar(celda, "RFID y visión discreparán en "+celda.id);
+}
+function pasoDemo(i){
+  if(!demo) return;
+  if(i >= GUION.length){ terminarDemo(); return; }
+  const paso = GUION[i];
+  demo.i = i; demo.t0 = performance.now();
+  $("#avisoPaso").textContent = paso.rotulo;
+  $("#avisoTexto").textContent = paso.texto;
+  avisoEl.classList.add("on","reg");
+  paso.entrar();
+  const vigila = () => {
+    if(!demo) return;
+    const edad = performance.now() - demo.t0;
+    if((paso.hasta && paso.hasta()) || edad > paso.maxMs){ pasoDemo(i+1); return; }
+    demo.raf = requestAnimationFrame(vigila);
+  };
+  vigila();
+}
+function terminarDemo(){
+  if(demo && demo.raf) cancelAnimationFrame(demo.raf);
+  demo = null;
+  avisoEl.classList.remove("on");
+  $("#btnDemoTxt").textContent = "Demo guiada";
+}
+$("#btnDemo").onclick = () => {
+  if(demo){ terminarDemo(); return; }
+  iniciar(EST.bodega.semilla, 2);
+  demo = {i:0, t0:0, raf:0};
+  $("#btnDemoTxt").textContent = "Detener demo";
+  pasoDemo(0);
+};
+
+/* ------------------------------- Arranque -------------------------------- */
+function iniciar(semilla, nAgentes){
+  terminarDemo();
+  nuevaCorrida(semilla, nAgentes);
+  $("#sAgentes").value = nAgentes; $("#oAgentes").textContent = nAgentes;
+  $("#injSemilla").value = semilla;
+  $("#propuestaHueco").innerHTML = "";
+  logEl.innerHTML = ""; filasEnDom = 0;
+  $("#logCuenta").textContent = "0 eventos";
+  foco = {tipo:"agente", id:1, celda:null};
+  fijarVel(CONFIG.sim.velocidadInicial);
+  fijarCorriendo(false);
+  medir(); refrescarUI();
+}
+
+/* Marcas de la leyenda colocadas donde de verdad cae cada valor. */
+/* Marcas de la leyenda: colocadas donde de verdad cae cada valor según la
+   gamma, y rotuladas con la urgencia absoluta a la que corresponden con la
+   escala vigente. Si la escala se mueve, los números se mueven con ella. */
+const MARCAS_RAMPA = [0.1, 0.25, 0.5, 1.0];
+const nodosMarca = MARCAS_RAMPA.map(v => {
+  const b = document.createElement("b");
+  b.style.left = (Math.pow(v, GAMMA)*100)+"%";
+  $("#rampaMarcas").appendChild(b);
+  return b;
+});
+let escalaRotulada = -1;
+function refrescarLeyenda(){
+  if(Math.abs(L.escalaU - escalaRotulada) < 0.012) return;
+  escalaRotulada = L.escalaU;
+  nodosMarca.forEach((b,i) => {
+    const abs = MARCAS_RAMPA[i] * L.escalaU;
+    b.textContent = abs >= 0.1 ? abs.toFixed(2) : abs.toFixed(3);
+  });
+}
+
+window.addEventListener("resize", medir);
+new ResizeObserver(()=>medir()).observe(escenaEl);
+iniciar(CONFIG.semilla, 2);
+requestAnimationFrame(bucle);
+</script>
+</body>
+</html>

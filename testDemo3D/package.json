@@ -1,0 +1,1 @@
+{"dependencies": {"three": "^0.160.0"}, "devDependencies": {"vite": "^5.0.0"}, "name": "testdemo3d", "private": true, "scripts": {"build": "vite build", "dev": "vite --port 5193", "preview": "vite preview --port 5193"}, "type": "module"}
